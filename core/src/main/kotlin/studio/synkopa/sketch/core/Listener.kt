@@ -26,8 +26,7 @@ class Listener : AutoCloseable {
     /** [source] forces what was recorded, when the user corrects it. */
     fun hear(audio: Audio, file: String, source: Source? = null): Take {
         val curve = PitchTracker().track(audio)
-        val scores = yamnet.describe(audio) ?: throw Silence()
-        val guess = source?.let { SourceGuess(it, 1.0) } ?: sources.find(scores, curve)
+        val guess = source?.let { SourceGuess(it, 1.0) } ?: sources.find(yamnet.describe(audio) ?: throw Silence(), curve)
         if (guess.source.voice) {
             val heard = NoteFinder().find(curve)
             if (heard.isEmpty()) throw Silence()

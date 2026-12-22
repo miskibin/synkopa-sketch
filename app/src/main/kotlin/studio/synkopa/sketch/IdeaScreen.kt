@@ -58,7 +58,7 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
                 if (take.chords.isNotEmpty()) ChordTiles(take, playing, position) { chord = it }
                 else if (found) Roll(take, -1, playing, position, Modifier.fillMaxSize().semantics { contentDescription = "The loop: ${take.notes.size} notes" })
                 else Label("No notes found", Modifier.align(Alignment.Center), color = C.dim)
-                if (busy) Box(Modifier.matchParentSize().background(C.well.copy(alpha = .8f)), Alignment.Center) { CircularProgressIndicator(color = C.yellow) }
+                if (busy) Box(Modifier.matchParentSize().background(C.well.copy(alpha = .8f)), Alignment.Center) { CircularProgressIndicator(Modifier.semantics { contentDescription = "Finding the notes" }, color = C.yellow) }
             }
             message?.let { Label(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 15, color = C.orange) }
             Row(verticalAlignment = Alignment.CenterVertically) {

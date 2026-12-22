@@ -112,6 +112,14 @@ class CoreTest {
         assertEquals(tune, heard.map { it.key })
     }
 
+    @Test fun bassCanBeHeardOnAPhone() {
+        // what is left above 150 Hz, roughly what a phone speaker plays
+        val a = Renderer().loop(take, null, Sound.BASS); val k = 1 - kotlin.math.exp(-2 * PI * 150 / a.rate)
+        var low = 0.0; var low2 = 0.0; var rest = 0.0; var all = 0.0
+        for (v in a.samples) { low += k * (v - low); val h = v - low; low2 += k * (h - low2); rest += (h - low2) * (h - low2); all += v * v }
+        assertTrue("share ${rest / all}", rest / all > 0.03)
+    }
+
     @Test fun midiHoldsTempoKeyAndNotes() {
         val b = Midi.write("Hum żółć", take)
         assertEquals("MThd", String(b, 0, 4))

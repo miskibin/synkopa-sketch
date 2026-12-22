@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.tanh
 
 /** Plays notes from the bundled samples: the nearest recorded key, resampled to the wanted one. */
 class Instruments {
@@ -40,6 +41,8 @@ class Renderer(private val instruments: Instruments = Instruments()) {
         val out = FloatArray(max(1, (take.loopSeconds * rate).toInt()))
         if (sound == Sound.ORIGINAL) recording?.let { original(take, it.resampled(rate), out) }
         else for ((key, step, len) in voices(take, sound)) instruments.play(out, rate, sound, key, step * take.stepSeconds, len * take.stepSeconds, GAIN.getValue(sound))
+        // a pure 808 is below what a phone speaker can play: overdrive adds the overtones that carry it
+        if (sound == Sound.BASS) for (i in out.indices) out[i] = tanh(4 * out[i])
         val peak = out.maxOf { abs(it) }
         // a quiet hum is brought up, a loud chord down, to the same peak
         if (peak > 1e-4f) { val g = min(0.89f / peak, if (sound == Sound.ORIGINAL) 12f else 4f); for (i in out.indices) out[i] *= g }

@@ -9,7 +9,9 @@ import kotlin.math.max
 
 private fun session(model: ByteArray): OrtSession {
     val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
-    return OrtEnvironment.getEnvironment().createSession(model, options)
+    val env = OrtEnvironment.getEnvironment()
+    env.setTelemetry(false)
+    return env.createSession(model, options)
 }
 
 /** YAMNet (Google, Apache-2.0): what a sound is, as 521 AudioSet scores for every 0.975 s. */

@@ -13,7 +13,7 @@ fun speaker(dir: File, own: File?) {
     val files = own?.let { listOf(it) } ?: File(dir, "Audio").listFiles()!!.filter { it.extension == "wav" }.sorted().filterIndexed { i, _ -> i % 2 == 0 }.take(14)
     val rate = Metronome.RATE
     println("%-22s %7s %7s %7s | notes like in the clean recording: with ticks, cleaned".format("", "ticks", "left", "worst"))
-    for ((name, note, loud, drift) in listOf(Case("6 kHz tick, loud", null, 1.0), Case("note, soft", 0, 0.3), Case("note, loud", 0, 1.0), Case("note, very loud", 0, 2.5), Case("note, loud, hand moves", 0, 1.0, true))) {
+    for ((name, note, loud, drift) in listOf(Case("6 kHz tick, loud", null, 1.0), Case("6 kHz tick, very loud", null, 2.5), Case("tick, loud, hand moves", null, 1.0, true), Case("note first, loud", 0, 1.0), Case("note first, very loud", 0, 2.5))) {
         var before = 0.0; var left = 0.0; var worst = -99.0; var fDirty = 0.0; var fClean = 0.0; var none = 0
         val rows = files.parallelStream().map { f ->
             val r = Random(f.name.hashCode().toLong()); val bpm = listOf(72, 96, 118, 140)[r.nextInt(4)]

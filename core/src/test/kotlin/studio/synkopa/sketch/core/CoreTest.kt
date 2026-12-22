@@ -17,12 +17,12 @@ private const val RATE = 44100
 private fun hz(key: Double) = 440 * 2.0.pow((key - 69) / 12)
 
 /** A voice-like tone: a few harmonics and vibrato. (key, start, length) in seconds. */
-private fun hum(notes: List<Triple<Int, Double, Double>>, seconds: Double, noise: Float = 0.002f): Audio {
+private fun hum(notes: List<Triple<Int, Double, Double>>, seconds: Double, noise: Float = 0.002f, transpose: Double = 0.0): Audio {
     val x = FloatArray((seconds * RATE).toInt()); val r = java.util.Random(1)
     for ((key, start, len) in notes) {
         var phase = start * 1000 /* no two notes begin alike */; val n = (len * RATE).toInt()
         for (i in 0 until n) {
-            phase += 2 * PI * hz(key + 0.15 * sin(2 * PI * 5.5 * i / RATE)) / RATE
+            phase += 2 * PI * hz(key + transpose + 0.15 * sin(2 * PI * 5.5 * i / RATE)) / RATE
             val env = min(1.0, min(i / 1500.0, (n - i) / 1500.0))
             x[(start * RATE).toInt() + i] += (env * 0.3 * (sin(phase) + 0.5 * sin(2 * phase) + 0.25 * sin(3 * phase))).toFloat()
         }
@@ -88,8 +88,7 @@ class CoreTest {
             val clean = toMetronome(m, 0.05, 0f, lag, noise = 0.001f).first.samples; val from = clean.size - cut.samples.size
             val ticks = rms(FloatArray(cut.samples.size) { audio.samples[from + it] - clean[from + it] }, 0, cut.samples.size)
             val left = rms(FloatArray(cut.samples.size) { cut.samples[it] - clean[from + it] }, 0, cut.samples.size)
-            // (the gap at 6 kHz also turns the phase of the voice a little)
-            assertTrue("note $note lag $lag: $ticks to $left", left < ticks * if (note == null) 0.16 else 0.07)
+            assertTrue("note $note lag $lag: $ticks to $left", left < ticks * 0.1)
         }
         // on headphones there is nothing to hear: the clock decides, and the sound is left alone
         for (note in listOf(null, 9)) {
@@ -100,7 +99,7 @@ class CoreTest {
         Metronome.cut(Audio(FloatArray(400), 48000), Metronome(96), 96, 3.0)
     }
 
-    @Test fun aLoudFirstBeatAndAMovingHandAreFollowed() {
+    @Test fun aSmallSpeakerAndAMovingHandAreFollowed() {
         val m = Metronome(100, 9); val (clean, guess) = toMetronome(m, 0.0, 0f, 0.05, noise = 0.001f); val (full, _) = toMetronome(m, 0.0, 1.5f, 0.05, noise = 0.001f)
         val n = clean.samples.size; val ticks = FloatArray(n) { full.samples[it] - clean.samples[it] }
         // a small speaker flattens what is loud, and the phone is slowly turned away
@@ -108,9 +107,24 @@ class CoreTest {
         val bleed = Bleed(m); val x = FloatArray(n) { clean.samples[it] + heard[it] }
         assertTrue(bleed.learn(x, guess)); val out = bleed.clean(x, 0); val from = m.downbeat
         val left = rms(FloatArray(n) { out[it] - clean.samples[it] }, from, n); val had = rms(heard, from, n)
-        assertTrue("$had to $left", left < had * 0.15)
+        assertTrue("$had to $left", left < had * 0.1)
         // a piece of it is the same as that piece of the whole
         assertArrayEquals(out.copyOfRange(100_000, 110_000), bleed.clean(x.copyOfRange(100_000, 110_000), 100_000), 0f)
+    }
+
+    @Test fun aHummedNoteIsTheBaseNote() {
+        // two octaves, a little flat or sharp, with vibrato
+        for (key in 41..65) for (off in listOf(-0.3, 0.3)) assertEquals(key % 12, BaseNote.of(hum(listOf(Triple(key, 0.0, 0.8)), 0.8, transpose = off)))
+        // a tune, a slide, noise, silence and a hum that has only begun are none
+        assertNull(BaseNote.of(hum(listOf(Triple(57, 0.0, 0.4), Triple(60, 0.4, 0.4)), 0.8)))
+        assertNull(BaseNote.of(hum(emptyList(), 0.8, 0.05f))); assertNull(BaseNote.of(Audio(FloatArray(35280), RATE)))
+        assertNull(BaseNote.of(hum(listOf(Triple(57, 0.4, 0.4)), 0.8))); assertNull(BaseNote.of(hum(listOf(Triple(57, 0.0, 0.3)), 0.3)))
+    }
+
+    @Test fun theNoteIsOnlyInTheCountIn() {
+        val m = Metronome(100, 9); val bare = Metronome(100); val a = FloatArray(m.downbeat + 5 * m.beat); val b = a.copyOf(); m.fill(a, 0); bare.fill(b, 0)
+        assertTrue(rms(FloatArray(a.size) { a[it] - b[it] }, 0, m.beat) > 0.03)
+        val quiet = m.downbeat - (0.13 * m.rate).toInt(); assertArrayEquals(b.copyOfRange(quiet, b.size), a.copyOfRange(quiet, a.size), 0f)
     }
 
     @Test fun baseNoteSetsTheKey() = Listener().use { l ->

@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 object C {
-    val bg = Color(0xFF17191D); val panel = Color(0xFF202329); val raised = Color(0xFF30343C); val well = Color(0xFF0F1115); val lit = Color(0xFF4A505B); val black = Color(0xFF1A1D22)
+    val bg = Color(0xFF17191D); val panel = Color(0xFF202329); val raised = Color(0xFF30343C); val well = Color(0xFF0F1115); val lit = Color(0xFF4A505B)
     val text = Color(0xFFF4F6F9); val soft = Color(0xFFC0C6CF); val dim = Color(0xFFA8B0BB); val ink = Color(0xFF12151A)
     val yellow = Color(0xFFFDB400); val blue = Color(0xFF4F8EF7); val blueSoft = Color(0xFFCFE0FF); val blueDeep = Color(0xFF2C3A52)
     val red = Color(0xFFE05263); val orange = Color(0xFFE8A33D)
@@ -90,6 +90,7 @@ object Icons {
     val play = shape(.2f, .08f, .92f, .5f, .2f, .92f)
     val stop = shape(.16f, .16f, .84f, .16f, .84f, .84f, .16f, .84f)
     val back = lines(.62f, .16f, .28f, .5f, .28f, .5f, .62f, .84f)
+    val close = lines(.24f, .24f, .76f, .76f, .76f, .24f, .24f, .76f)
     val send = lines(.5f, .08f, .5f, .62f, .5f, .08f, .28f, .3f, .5f, .08f, .72f, .3f, .16f, .6f, .16f, .92f, .16f, .92f, .84f, .92f, .84f, .92f, .84f, .6f)
     val bin = lines(.12f, .24f, .88f, .24f, .4f, .1f, .6f, .1f, .24f, .26f, .3f, .92f, .3f, .92f, .7f, .92f, .7f, .92f, .76f, .26f)
     val mic: DrawScope.(Color) -> Unit = { c ->

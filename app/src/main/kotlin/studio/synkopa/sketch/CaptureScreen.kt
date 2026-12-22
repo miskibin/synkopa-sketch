@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import studio.synkopa.sketch.core.Idea
@@ -44,7 +43,7 @@ import studio.synkopa.sketch.core.Taps
 import kotlin.math.floor
 
 @Composable
-fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, target: Idea?, micBlocked: Boolean, down: () -> Boolean, stop: () -> Unit, openIdeas: () -> Unit, openSettings: () -> Unit, tempo: Int? = null, beats: () -> Float = { 0f }, setTempo: (Int?) -> Unit = {}, note: Int? = null, setNote: (Int?) -> Unit = {}) {
+fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, target: Idea?, micBlocked: Boolean, down: () -> Boolean, stop: () -> Unit, openIdeas: () -> Unit, openSettings: () -> Unit, tempo: Int? = null, beats: () -> Float = { 0f }, setTempo: (Int?) -> Unit = {}, note: Int? = null, tuning: Boolean = false, tune: () -> Unit = {}, forgetNote: () -> Unit = {}) {
     val give = rememberUpdatedState(setTempo); val tapping = remember { Tapping(give) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         if (target == null) Spacer(Modifier.height(12.dp)) else Label("New take of ${target.name}", Modifier.padding(start = 8.dp, top = 14.dp, bottom = 14.dp), color = C.soft, lines = 1)
@@ -61,7 +60,7 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
                     if (!tight) Label("Voice, guitar or piano. The app finds the tempo, key and notes.", Modifier.padding(top = 10.dp).widthIn(max = 290.dp), color = C.soft)
                 }
                 TapTempo(tempo, tight, tapping, { setTempo(null) }, Modifier.weight(1f).fillMaxWidth())
-                BaseNote(note, tight, setNote)
+                Hummed(note, tuning, tune, forgetNote)
                 message?.let { Label(it, Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, 15, color = C.orange) }
                 if (micBlocked) Press("Open settings", openSettings, Modifier.padding(top = 10.dp), bg = C.blueDeep, fg = C.blueSoft)
             } }
@@ -151,19 +150,14 @@ private fun TapTempo(tempo: Int?, tight: Boolean, tapping: Tapping, turnOff: () 
     }
 }
 
-/** An octave of keys to choose the note that the metronome plays and the key is built on. The chosen one, tapped again, lets go. */
+/** The base note, chosen by humming it. */
 @Composable
-private fun BaseNote(note: Int?, tight: Boolean, set: (Int?) -> Unit) = Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-    Label(if (note == null) "Base note" else "Base note ${PITCH_NAMES[note]}", Modifier.padding(bottom = 8.dp), 15, if (note == null) 400 else 600, if (note == null) C.soft else C.text, lines = 1)
-    BoxWithConstraints(Modifier.widthIn(max = 340.dp).fillMaxWidth().height(if (tight) 60.dp else 76.dp)) {
-        val white = maxWidth / 7
-        @Composable fun key(n: Int, modifier: Modifier, colour: Color) = Box(modifier.padding(horizontal = 1.5.dp).clip(RoundedCornerShape(bottomStart = 7.dp, bottomEnd = 7.dp, topStart = 3.dp, topEnd = 3.dp)).background(if (n == note) C.yellow else colour)
-            .clickable(role = Role.RadioButton) { set(if (n == note) null else n) }.semantics { selected = n == note; contentDescription = "Base note ${PITCH_NAMES[n]}" }.padding(bottom = 4.dp), Alignment.BottomCenter) {
-            if (PITCH_NAMES[n].length == 1) Label(PITCH_NAMES[n], size = 13, weight = 500, color = if (n == note) C.ink else C.dim, lines = 1)
-        }
-        listOf(0, 2, 4, 5, 7, 9, 11).forEachIndexed { i, n -> key(n, Modifier.offset(x = white * i).size(white, maxHeight), C.raised) }
-        // a rim of the panel around the short keys sets them off
-        for ((n, i) in listOf(1 to 1, 3 to 2, 6 to 4, 8 to 5, 10 to 6)) Box(Modifier.offset(x = white * i - white * .36f).size(white * .72f, maxHeight * .6f).clip(RoundedCornerShape(bottomStart = 9.dp, bottomEnd = 9.dp)).background(C.well).padding(horizontal = 1.dp).padding(bottom = 2.5.dp)) { key(n, Modifier.fillMaxSize(), C.black) }
+private fun Hummed(note: Int?, tuning: Boolean, tune: () -> Unit, forget: () -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+    if (tuning) Press("Hum one note…", tune, bg = C.yellow, fg = C.ink, weight = 600, describe = "Listening for your base note. Stop")
+    else if (note == null) Press("Hum a base note", tune)
+    else {
+        Press("Base note  ${PITCH_NAMES[note]}", tune, bg = C.blueDeep, fg = C.blueSoft, weight = 600, describe = "Base note ${PITCH_NAMES[note]}. Hum another")
+        Press("", forget, describe = "No base note", icon = Icons.close)
     }
 }
 

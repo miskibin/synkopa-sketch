@@ -17,6 +17,7 @@ fun main(args: Array<String>) {
         }
         "offkey" -> offKey(data)
         "speaker" -> speaker(File(data, "vocadito"), args.getOrNull(1)?.let(::File))
+        "base" -> base(File(data, "vocadito"))
         "hear" -> inspect(File(args[1]))
         "sources" -> Sources(data).dump()
         else -> println("usage: bench notes|guitar|sources|hear FILE   (datasets in ${data.path})")

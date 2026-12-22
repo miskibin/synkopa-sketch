@@ -72,12 +72,12 @@ class ScreensTest {
         rule.onNodeWithText("Turn off").performClick(); wait(50); assertNull(tempo)
     }
 
-    @Test fun baseNoteIsPickedOnAKeyboard() {
-        var note by mutableStateOf<Int?>(null)
-        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, note = note, setNote = { note = it }) }
-        for (n in listOf(0, 1, 6, 11, 9)) { rule.onNodeWithContentDescription("Base note ${PITCH_NAMES[n]}").performClick(); rule.runOnIdle { assertEquals(n, note) } }
-        rule.onNodeWithText("Base note A").assertExists(); shot("note")
-        rule.onNodeWithContentDescription("Base note A").performClick(); rule.runOnIdle { assertNull(note) }
+    @Test fun baseNoteIsHummed() {
+        var note by mutableStateOf<Int?>(null); var tuning by mutableStateOf(false)
+        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, note = note, tuning = tuning, tune = { tuning = !tuning }, forgetNote = { note = null }) }
+        rule.onNodeWithText("Hum a base note").performClick(); rule.onNodeWithText("Hum one note…").assertExists(); shot("humming")
+        rule.runOnIdle { tuning = false; note = 9 }; rule.onNodeWithText("Base note  A").assertExists(); shot("note")
+        rule.onNodeWithContentDescription("No base note").performClick(); rule.onNodeWithText("Hum a base note").assertExists()
     }
 
     @Test fun metronomeCountsInThenShowsTheBeat() {

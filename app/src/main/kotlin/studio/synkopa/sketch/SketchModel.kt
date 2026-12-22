@@ -42,6 +42,8 @@ data class UiState(
     val tempo: Int? = null,
     /** The base note to sing to, 0 = C. */
     val note: Int? = null,
+    /** Listening for a hummed base note. */
+    val tuning: Boolean = false,
 ) {
     fun idea(id: String?) = ideas.find { it.id == id }
 }
@@ -84,6 +86,7 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
     }
 
     fun go(screen: Screen) {
+        stopTuning()
         val from = state.value.screen
         state.update { it.copy(screen = screen, message = null) }
         when (screen) {
@@ -109,13 +112,27 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
 
     /** Turns the metronome on at [bpm], or off. */
     fun tempo(bpm: Int?) = state.update { it.copy(tempo = bpm, message = null) }
-    /** The note the metronome plays; the key is built on it. */
-    fun note(note: Int?) { state.update { it.copy(note = note, message = null) }; note?.let(clicker::sample) }
+    /** Listens for one hummed note, takes it for the base note and plays it back. The count-in plays it, and the key is built on it. */
+    fun tune() {
+        if (state.value.mic != Mic.IDLE || state.value.tuning) return stopTuning()
+        if (!recorder.start()) return say("The microphone is busy or switched off. Close other apps that record and try again.")
+        state.update { it.copy(tuning = true, message = null) }
+        tuneJob = viewModelScope.launch {
+            var note: Int? = null
+            while (note == null && recorder.seconds < 8 && !recorder.ended) { delay(100); note = withContext(Dispatchers.Default) { BaseNote.of(recorder.recent(BaseNote.SECONDS).first) } }
+            withContext(Dispatchers.IO) { recorder.stop() }
+            state.update { it.copy(tuning = false, note = note ?: it.note, message = if (note == null) "No steady note heard. Hum one note for about a second." else null) }
+            note?.let(clicker::sample)
+        }
+    }
+    private var tuneJob: Job? = null
+    private fun stopTuning() { if (!state.value.tuning) return; tuneJob?.cancel(); recorder.stop(); state.update { it.copy(tuning = false) } }
+    fun forgetNote() { stopTuning(); state.update { it.copy(note = null) } }
     fun beats() = clicker.beats().toFloat()
 
     fun record() {
         if (state.value.mic != Mic.IDLE) return
-        stopPlaying()
+        stopPlaying(); stopTuning()
         if (!recorder.start()) return say("The microphone is busy or switched off. Close other apps that record and try again.")
         val tempo = state.value.tempo; val metronome = tempo?.let { Metronome(it, state.value.note) }
         if (metronome != null && !clicker.start(metronome)) { recorder.stop(); return say("The metronome could not play. Turn it off, or try again.") }
@@ -256,7 +273,7 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
     fun position() = player.position()
 
     /** Leaving the app: a recording is finished and kept, playback stops. */
-    fun leave() { if (state.value.mic == Mic.RECORDING) finish(); stopPlaying() }
+    fun leave() { stopTuning(); if (state.value.mic == Mic.RECORDING) finish(); stopPlaying() }
 
     // sending
 
@@ -283,7 +300,7 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
         }
     }
 
-    override fun onCleared() { if (state.value.mic == Mic.RECORDING) recorder.stop(); clicker.stop(); player.stop() }
+    override fun onCleared() { if (state.value.mic == Mic.RECORDING || state.value.tuning) recorder.stop(); clicker.stop(); player.stop() }
 
     companion object {
         /** Below this the app says it is not sure what it heard. */

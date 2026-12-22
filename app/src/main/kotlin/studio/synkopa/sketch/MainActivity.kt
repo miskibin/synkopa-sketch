@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             // asked and refused for good: only the settings can change it now
             blocked = !ok && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
-            m.say(if (ok) "Ready. Hold the button and hum." else "The app needs the microphone to hear you.")
+            m.say(if (ok) "Ready. Go on and hum." else "The app needs the microphone to hear you.")
         }
         LaunchedEffect(ui.mic) { window.run { if (ui.mic == Mic.RECORDING) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } }
         BackHandler(ui.screen != Screen.Capture() || ui.mic == Mic.RECORDING) { m.back() }
@@ -52,7 +52,9 @@ class MainActivity : ComponentActivity() {
                         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { blocked = false; m.record(); m.ui.value.mic == Mic.RECORDING }
                         else { ask.launch(Manifest.permission.RECORD_AUDIO); false }
                     }, stop = m::finish, openIdeas = { m.go(Screen.Ideas) }, openSettings = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) },
-                        tempo = ui.tempo, beats = m::beats, setTempo = m::tempo, note = ui.note, setNote = m::note)
+                        tempo = ui.tempo, beats = m::beats, setTempo = m::tempo, note = ui.note, tuning = ui.tuning, forgetNote = m::forgetNote, tune = {
+                            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { blocked = false; m.tune() } else ask.launch(Manifest.permission.RECORD_AUDIO)
+                        })
                 }
                 is Screen.Open -> ui.idea(s.id)?.let { idea ->
                     IdeaScreen(idea, ui.playing, ui.busy, ui.message, m::position, m::change, { m.source(idea, it) }, m::play, m::stopPlaying, { m.back() }, { m.go(Screen.Capture(idea.id)) }, { m.go(Screen.FixNotes(idea.id)) }, { what -> m.send(idea, what) { startActivity(it) } }, { m.delete(idea.id) })

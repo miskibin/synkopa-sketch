@@ -9,6 +9,7 @@
 | Chords or a riff | How often two or more keys sound together |
 | Tempo | The tapped one, if any: the first tick is found in the recording, which gives the bar lines. Otherwise the beat length on which most note starts agree, 66–170 BPM |
 | Metronome in the recording | Every tick is the same to the sample. How it comes back through speaker, case and room is learned in the count-in, and later wherever the singer rests, and subtracted (`Bleed` in `Metronome.kt`). The gain of each beat follows a moving phone |
+| Base note | Hummed: 0.8 s of one pitch, within a semitone from end to end |
 | Key, with a base note | The better of the major and the minor key on that note |
 | Key | Krumhansl–Kessler profiles |
 
@@ -53,14 +54,20 @@ bench/build/install/bench/bin/bench sources && python scripts/train_source.py $S
 
 ## Singing next to the metronome
 
-`bench speaker`: 14 Vocadito takes, each after a count-in, plus the metronome through a simulated phone speaker (no low end, distortion, case, room). The metronome plays the note the tune has most of, the hardest to tell apart. "Loud" is as loud as the voice at its peak. The last columns say how well the found notes match those found without any metronome (F1).
+`bench speaker`: 14 Vocadito takes, each after a count-in, plus the metronome through a simulated phone speaker (no low end, distortion, case, room). "Loud" is as loud as the voice at its peak. The last columns say how well the found notes match those found without any metronome (F1).
 
 | Metronome | Level against the voice | After removal | Notes, not removed | Notes, removed |
 | --- | --- | --- | --- | --- |
-| Bare tick, loud | −2 dB | −23 dB | 0.99 | 1.00 |
-| Base note, soft | −9 dB | −35 dB | 0.66 | 1.00 |
-| Base note, loud | 1 dB | −32 dB | 0.42 | 0.99 |
-| Base note, very loud | 9 dB | −28 dB | 0.29 | 0.97 |
-| Base note, loud, the phone moves | 0 dB | −31 dB | 0.44 | 0.98 |
+| Loud | 0 dB | −31 dB | 0.99 | 1.00 |
+| Very loud | 8 dB | −24 dB | 0.97 | 0.99 |
+| Loud, the phone moves | −1 dB | −32 dB | 0.99 | 1.00 |
+| Loud, base note in the count-in | −1 dB | −32 dB | 0.99 | 1.00 |
+| Very loud, base note in the count-in | 7 dB | −25 dB | 0.97 | 0.98 |
+
+With a louder first beat of the bar, −23 dB was left instead of −31 dB: the speaker distorts it differently from the others.
 
 This is a simulation. Real speakers and real phones have not been measured.
+
+## Humming the base note
+
+`bench base`: of 59 notes held for 0.8 s or longer in Vocadito, 52 were taken as the right note, none as a wrong one, and for 7 the app would have gone on listening. Of 145 moments with a change from one note to the next, none was taken for a base note.

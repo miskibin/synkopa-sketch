@@ -19,6 +19,7 @@ import studio.synkopa.sketch.core.*
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.min
 
 sealed interface Screen {
     data class Capture(val forIdea: String? = null) : Screen
@@ -37,6 +38,8 @@ data class UiState(
     /** Working on the open idea: hearing it again. */
     val busy: Boolean = false,
     val message: String? = null,
+    /** Tapped by the user: recordings are made to a metronome. */
+    val tempo: Int? = null,
 ) {
     fun idea(id: String?) = ideas.find { it.id == id }
 }
@@ -56,6 +59,7 @@ enum class Send(val label: String, val about: String) {
 class SketchModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(File(app.filesDir, "ideas"))
     private val recorder = Recorder()
+    private val clicker = Clicker()
     private val player = Player(app) { stopPlaying() }
     private val renderer = Renderer()
     private val listener by lazy { Listener() }
@@ -99,17 +103,25 @@ class SketchModel(app: Application) : AndroidViewModel(app) {
 
     // recording
 
+    /** Turns the metronome on at [bpm], or off. */
+    fun tempo(bpm: Int?) = state.update { it.copy(tempo = bpm, message = null) }
+    fun beats() = clicker.beats().toFloat()
+
     fun record() {
         if (state.value.mic != Mic.IDLE) return
         stopPlaying()
         if (!recorder.start()) return say("The microphone is busy or switched off. Close other apps that record and try again.")
+        val tempo = state.value.tempo
+        if (tempo != null && !clicker.start(tempo)) { recorder.stop(); return say("The metronome could not play. Turn it off, or try again.") }
         liveState.value = Live()
         state.update { it.copy(mic = Mic.RECORDING, message = null) }
         liveJob = viewModelScope.launch(hearing) {
-            val tracker = PitchTracker(); var guessed = 0.0
+            val tracker = PitchTracker(); var guessed = 0.0; var counted = Double.NaN
             while (isActive) {
                 delay((Live.STEP * 1000).toLong())
-                val t = recorder.seconds
+                if (tempo != null && clicker.beats() < 0) continue
+                if (tempo != null && counted.isNaN()) counted = recorder.seconds
+                val t = recorder.seconds - (if (tempo == null) 0.0 else counted)
                 val window = recorder.recent(0.25)
                 val level = rms(window.samples, 0, window.samples.size).toFloat()
                 val sung = if (window.seconds < 0.2) emptyList() else tracker.track(window).midi.filter { !it.isNaN() }
@@ -119,7 +131,7 @@ class SketchModel(app: Application) : AndroidViewModel(app) {
                 liveState.update { l -> l.copy(seconds = t, level = level, trace = l.trace + List((steps - l.trace.size).coerceAtLeast(0)) { pitch }) }
                 if (t - guessed > 1.2) {
                     guessed = t
-                    val guess = runCatching { listener.guess(recorder.recent(4.0)) }.getOrNull()
+                    val guess = runCatching { listener.guess(recorder.recent(min(4.0, t)).let { if (tempo == null) it else Metronome.quiet(it) }) }.getOrNull()
                     liveState.update { it.copy(heard = guess?.takeIf { g -> g.sure >= SURE }?.source?.label) }
                 }
                 if (recorder.ended) withContext(Dispatchers.Main) { finish() }
@@ -134,23 +146,29 @@ class SketchModel(app: Application) : AndroidViewModel(app) {
         val target = (state.value.screen as? Screen.Capture)?.forIdea
         state.update { it.copy(mic = Mic.LISTENING) }
         viewModelScope.launch {
-            val audio = withContext(Dispatchers.IO) { recorder.stop() }
+            val tempo = state.value.tempo; val early = tempo != null && clicker.beats() < 0
+            val downbeat = clicker.downbeat()?.let { (it - recorder.began()) / 1e9 }
+            clicker.stop()
+            val whole = withContext(Dispatchers.IO) { recorder.stop() }
+            // stopped while still being counted in: a change of mind
+            if (early) { state.update { it.copy(mic = Mic.IDLE) }; return@launch }
+            val (audio, beat) = if (tempo == null || downbeat == null) whole to null else withContext(Dispatchers.Default) { Metronome.cut(whole, tempo, downbeat) }
             val quiet = audio.samples.none { abs(it) > 0.003f }
             if (audio.seconds < 0.5 || quiet) {
                 state.update { it.copy(mic = Mic.IDLE, message = if (quiet && audio.seconds >= 0.5) "Nothing came through the microphone. Check that it is not covered or muted." else "That was too short. Hold the button while you hum, or tap it to start and again to stop.") }
                 return@launch
             }
-            keep(audio, target)
+            keep(audio, target, beat)
         }
     }
 
-    private suspend fun keep(audio: Audio, target: String?) {
+    private suspend fun keep(audio: Audio, target: String?, beat: Beat?) {
         val old = state.value.idea(target)
         val id = old?.id ?: java.util.UUID.randomUUID().toString()
         val file = "take-${(old?.takes?.size ?: 0) + 1}.wav"
         try {
             withContext(Dispatchers.IO) { store.saveAudio(id, file, audio) }
-            val take = hear(audio, file, null)
+            val take = hear(audio, file, null, beat)
             val idea = old?.copy(takes = old.takes + take, current = old.takes.size) ?: Idea(id, name(take), System.currentTimeMillis(), listOf(take))
             put(idea)
             state.update { it.copy(mic = Mic.IDLE) }
@@ -162,9 +180,9 @@ class SketchModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The take, or, when nothing could be made out, the bare recording: it is never thrown away. */
-    private suspend fun hear(audio: Audio, file: String, source: Source?): Take = withContext(hearing) {
-        try { listener.hear(audio, file, source) } catch (_: Listener.Silence) {
-            Take(file, audio.seconds, source ?: Source.LOW, if (source == null) 0.0 else 1.0, 120.0, 0.0, ceil(audio.seconds / 2).toInt().coerceAtLeast(1))
+    private suspend fun hear(audio: Audio, file: String, source: Source?, beat: Beat?): Take = withContext(hearing) {
+        try { listener.hear(audio, file, source, beat) } catch (_: Listener.Silence) {
+            Take(file, audio.seconds, source ?: Source.LOW, if (source == null) 0.0 else 1.0, beat?.bpm ?: 120.0, beat?.at ?: 0.0, ceil(audio.seconds * (beat?.bpm ?: 120.0) / 240).toInt().coerceAtLeast(1), beat = beat)
         }
     }
 
@@ -192,7 +210,7 @@ class SketchModel(app: Application) : AndroidViewModel(app) {
             try {
                 val old = idea.take
                 val audio = withContext(Dispatchers.IO) { Wav.read(store.audio(idea.id, old.file)) }
-                val take = hear(audio, old.file, source)
+                val take = hear(audio, old.file, source, old.beat)
                 change(idea.withTake(take))
                 if (take.notes.isEmpty() && take.chords.isEmpty()) say(NOTHING)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { say("Could not read the recording: ${e.message}") }
@@ -254,7 +272,7 @@ class SketchModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    override fun onCleared() { if (state.value.mic == Mic.RECORDING) recorder.stop(); player.stop() }
+    override fun onCleared() { if (state.value.mic == Mic.RECORDING) recorder.stop(); clicker.stop(); player.stop() }
 
     companion object {
         /** Below this the app says it is not sure what it heard. */

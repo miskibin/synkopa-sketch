@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -23,45 +24,45 @@ class Listener : AutoCloseable {
         return sources.find(scores, PitchTracker().track(audio))
     }
 
-    /** [source] forces what was recorded, when the user corrects it. */
-    fun hear(audio: Audio, file: String, source: Source? = null): Take {
+    /** [source] forces what was recorded, when the user corrects it; [beat] is the tempo it was played to. */
+    fun hear(audio: Audio, file: String, source: Source? = null, beat: Beat? = null): Take {
         val curve = PitchTracker().track(audio)
         val guess = source?.let { SourceGuess(it, 1.0) } ?: sources.find(yamnet.describe(audio) ?: throw Silence(), curve)
         if (guess.source.voice) {
             val heard = NoteFinder().find(curve)
             if (heard.isEmpty()) throw Silence()
-            return sung(audio, file, guess, heard)
+            return sung(audio, file, guess, heard, beat)
         }
         val keys = basic.listen(audio)
         if (polyphony(keys) < CHORDS_FROM) {
             val heard = line(keys)
-            if (heard.isNotEmpty()) return melody(audio, file, guess, heard)
+            if (heard.isNotEmpty()) return melody(audio, file, guess, heard, beat)
         }
         val struck = onsets(keys)
         val chords = ChordFinder().find(keys)
         if (struck.isEmpty() || chords.isEmpty()) throw Silence()
         val end = keys.notes.indices.last { f -> keys.notes[f].any { it > 0.3 } } * keys.hop
-        val grid = Grid.fit(struck, end)
+        val grid = Grid.fit(struck, end, beat)
         val blocks = grid.chords(chords.filter { it.end > struck.first().first })
-        return take(audio, file, guess, grid, Key.ofChords(chords)).copy(chords = blocks)
+        return take(audio, file, guess, grid, Key.ofChords(chords), beat).copy(chords = blocks)
     }
 
     /** A voice: tidied, pulled to its key and, when it is low, played an octave up, where a piano sings. */
-    private fun sung(audio: Audio, file: String, guess: SourceGuess, raw: List<HeardNote>): Take {
+    private fun sung(audio: Audio, file: String, guess: SourceGuess, raw: List<HeardNote>, beat: Beat?): Take {
         val (key, off) = Key.ofSung(raw)!!
         val heard = tidy(raw.map { it.copy(pitch = it.pitch - off) }, key)
         val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end)
         val middle = median(heard.map { it.pitch }.toDoubleArray())
-        return take(audio, file, guess, grid, key).copy(notes = grid.sung(heard), octave = Renderer.octaveFor(middle)).tuned(true)
+        return take(audio, file, guess, grid, key, beat).copy(notes = grid.sung(heard), octave = Renderer.octaveFor(middle)).tuned(true)
     }
 
-    private fun melody(audio: Audio, file: String, guess: SourceGuess, heard: List<HeardNote>): Take {
+    private fun melody(audio: Audio, file: String, guess: SourceGuess, heard: List<HeardNote>, beat: Beat?): Take {
         val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end)
-        return take(audio, file, guess, grid, Key.ofNotes(heard)).copy(notes = grid.notes(heard))
+        return take(audio, file, guess, grid, Key.ofNotes(heard), beat).copy(notes = grid.notes(heard))
     }
 
-    private fun take(audio: Audio, file: String, guess: SourceGuess, grid: Grid, key: Key?) =
-        Take(file, audio.seconds, guess.source, guess.sure, grid.bpm, grid.start, grid.bars, key?.name)
+    private fun take(audio: Audio, file: String, guess: SourceGuess, grid: Grid, key: Key?, beat: Beat?) =
+        Take(file, audio.seconds, guess.source, guess.sure, grid.bpm, grid.start, grid.bars, key?.name, beat = beat)
 
     private fun model(name: String) = Listener::class.java.getResourceAsStream("/models/$name.onnx")!!.use { it.readBytes() }
 
@@ -153,7 +154,8 @@ class Grid(val bpm: Double, val start: Double, val bars: Int) {
 
     companion object {
         /** Finds tempo and downbeat from (seconds, strength) onsets and rounds the loop to whole bars. */
-        fun fit(onsets: List<Pair<Double, Double>>, end: Double): Grid {
+        fun fit(onsets: List<Pair<Double, Double>>, end: Double, beat: Beat? = null): Grid {
+            if (beat != null) return given(onsets, end, beat)
             // a whole number, unless that would drift away from the playing before it ends
             val exact = Tempo.of(onsets)
             val whole = exact.roundToInt().toDouble()
@@ -168,8 +170,24 @@ class Grid(val bpm: Double, val start: Double, val bars: Int) {
             if (start < 0) start = if (abs(start) < step / 2) 0.0 else start + step
             val bar = step * STEPS_PER_BAR
             val bars = max(1, ceil((end - start) / bar - 0.2).toInt())
-            // 3 and 7 bars trip when they come round; 4 and 8 do not
-            return Grid(bpm, start, if (bars == 3 || bars == 7) bars + 1 else bars)
+            return Grid(bpm, start, even(bars))
         }
+
+        /** The grid of the metronome, moved by as much as the playing was behind or ahead of it, from the bar the playing begins in. */
+        private fun given(onsets: List<Pair<Double, Double>>, end: Double, beat: Beat): Grid {
+            val step = 60 / beat.bpm / 4; val bar = step * STEPS_PER_BAR
+            var re = 0.0; var im = 0.0
+            for ((t, w) in onsets) { val a = Math.PI * (t - beat.at) / step; re += w * cos(a); im += w * sin(a) }
+            val late = (atan2(im, re) / Math.PI * step).coerceIn(-LATE, LATE)
+            val zero = beat.at + late
+            val start = max(0.0, zero + max(0.0, floor((onsets.first().first - zero) / bar + 1.0 / STEPS_PER_BAR)) * bar)
+            return Grid(beat.bpm, start, even(max(1, ceil((end - start) / bar - 0.2).toInt())))
+        }
+
+        /** Nobody sings further than this from a beat they hear, on average. */
+        private const val LATE = 0.1
+
+        /** 3 and 7 bars trip when they come round; 4 and 8 do not. */
+        private fun even(bars: Int) = if (bars == 3 || bars == 7) bars + 1 else bars
     }
 }

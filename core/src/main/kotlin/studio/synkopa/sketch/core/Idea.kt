@@ -46,6 +46,8 @@ data class Take(
     val inKey: Boolean = false,
     /** Octaves the notes are played above where they were sung. */
     val octave: Int = 0,
+    /** The tempo tapped before recording; hearing the recording again keeps to it. */
+    val beat: Beat? = null,
 ) {
     val steps get() = bars * STEPS_PER_BAR
     val stepSeconds get() = 60 / bpm / 4

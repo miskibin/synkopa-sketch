@@ -61,6 +61,55 @@ class CoreTest {
         assertNull(l.guess(Audio(FloatArray(100), RATE)))
     }
 
+    @Test fun tapsMakeATempo() {
+        val t = Taps()
+        assertNull(t.tap(1000)); assertNull(t.tap(1605)); assertEquals(100, t.tap(2198)); assertEquals(100, t.tap(2801))
+        // one stumble does not move it, a pause starts over
+        assertEquals(100.0, t.tap(3650)!!.toDouble(), 1.0); assertEquals(100.0, t.tap(4001)!!.toDouble(), 1.0)
+        assertNull(t.tap(9000)); assertNull(t.tap(9400)); assertEquals(150, t.tap(9800))
+    }
+
+    /** A bar of count-in, then the hum [late] seconds behind the ticks, which reach the microphone at [level], [lag] seconds after they should. */
+    private fun toMetronome(bpm: Int, late: Double, level: Float, lag: Double, notes: List<Pair<Int, Int>> = tune.mapIndexed { i, k -> k to i * 4 }): Pair<Audio, Double> {
+        val rate = 44100; val m = Metronome(bpm, rate); val step = 60.0 / bpm / 4; val down = m.downbeat.toDouble() / rate + lag
+        val sung = hum(notes.map { (k, s) -> Triple(k, down + late + s * step, step * 3.3) }, down + late + (notes.last().second + 5) * step, 0.004f).resampled(rate)
+        val ticks = FloatArray(sung.samples.size).also { m.fill(it, -(lag * rate).toLong()) }
+        return Audio(FloatArray(ticks.size) { sung.samples[it] + level * ticks[it] }, rate) to down - lag
+    }
+
+    @Test fun metronomeIsFoundAndCutOut() {
+        for (lag in listOf(0.0, 0.08, 0.21)) {
+            val (audio, guess) = toMetronome(96, 0.05, 0.1f, lag); val (cut, beat) = Metronome.cut(audio, 96, guess)
+            assertEquals("lag $lag", audio.seconds - (guess + lag), cut.seconds - beat.at, 0.006)
+            // what is left of the ticks, against the same recording without them
+            val (clean, _) = toMetronome(96, 0.05, 0f, lag); val quiet = Metronome.quiet(clean).samples; val from = quiet.size - cut.samples.size
+            val left = cut.samples.indices.maxOf { abs(cut.samples[it] - quiet[from + it]) }
+            assertTrue("left $left", left < 0.1 * 0.9 * 0.05)
+        }
+        // on headphones there is nothing to hear: the clock decides, and the sound is left alone
+        val (audio, guess) = toMetronome(96, 0.05, 0f, 0.0); val (cut, beat) = Metronome.cut(audio, 96, guess)
+        assertEquals(guess, audio.seconds - cut.seconds + beat.at, 0.001)
+        assertEquals(audio.samples.last(), cut.samples.last(), 0f)
+        Metronome.cut(Audio(FloatArray(400), 44100), 96, 3.0)
+    }
+
+    @Test fun quietLeavesTheVoiceAlone() {
+        val x = Audio(FloatArray(44100) { (0.5 * sin(2 * PI * 3000 * it / 44100)).toFloat() }, 44100)
+        assertEquals(rms(x.samples, 9000, 44100), rms(Metronome.quiet(x).samples, 9000, 44100), 0.01)
+    }
+
+    @Test fun listenerKeepsToTheMetronome() = Listener().use { l ->
+        // off the beat and with rests, which left alone reads as another tempo; the first bar is silent
+        val notes = tune.zip(listOf(16, 22, 28, 32, 38, 44, 48, 56))
+        for (level in listOf(0.1f, 0f)) {
+            val (audio, guess) = toMetronome(84, 0.06, level, if (level > 0) 0.12 else 0.0, notes); val (cut, beat) = Metronome.cut(audio, 84, guess)
+            val t = l.hear(cut, "x", Source.LOW, beat)
+            assertEquals(84.0, t.bpm, 0.0); assertEquals(tune, t.notes.map { it.key })
+            assertEquals(notes.map { it.second - 16 }, t.notes.map { it.step })
+            assertEquals(beat, t.beat); assertEquals(t, l.hear(cut, "x", Source.LOW, t.beat))
+        }
+    }
+
     @Test fun listenerFindsChordsOfItsOwnPiano() = Listener().use { l ->
         val chords = listOf(9 to true, 5 to false, 0 to false, 7 to false)
         val written = Take("", 0.0, Source.PIANO, 1.0, 96.0, 0.0, 4, null, emptyList(),

@@ -88,6 +88,7 @@ object Icons {
     val back = lines(.62f, .16f, .28f, .5f, .28f, .5f, .62f, .84f)
     val send = lines(.5f, .08f, .5f, .62f, .5f, .08f, .28f, .3f, .5f, .08f, .72f, .3f, .16f, .6f, .16f, .92f, .16f, .92f, .84f, .92f, .84f, .92f, .84f, .6f)
     val bin = lines(.12f, .24f, .88f, .24f, .4f, .1f, .6f, .1f, .24f, .26f, .3f, .92f, .3f, .92f, .7f, .92f, .7f, .92f, .76f, .26f)
+    val metronome = lines(.34f, .1f, .66f, .1f, .34f, .1f, .16f, .92f, .66f, .1f, .84f, .92f, .16f, .92f, .84f, .92f, .5f, .7f, .86f, .2f)
     val mic: DrawScope.(Color) -> Unit = { c ->
         val w = size.width
         drawRoundRect(c, androidx.compose.ui.geometry.Offset(w * .34f, w * .04f), androidx.compose.ui.geometry.Size(w * .32f, w * .54f), androidx.compose.ui.geometry.CornerRadius(w * .16f))

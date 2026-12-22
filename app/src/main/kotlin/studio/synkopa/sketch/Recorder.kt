@@ -3,6 +3,7 @@ package studio.synkopa.sketch
 import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import studio.synkopa.sketch.core.Audio
 import kotlin.concurrent.thread
@@ -45,6 +46,13 @@ class Recorder {
             running = false
         }
         return true
+    }
+
+    /** When the first frame was heard, on the clock of System.nanoTime. */
+    fun began(): Long {
+        val t = AudioTimestamp()
+        if (record?.getTimestamp(t, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) return t.nanoTime - (t.framePosition * 1e9 / RATE).toLong()
+        return System.nanoTime() - (seconds * 1e9).toLong()
     }
 
     /** The last [seconds] recorded so far. */

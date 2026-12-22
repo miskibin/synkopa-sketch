@@ -46,6 +46,29 @@ class ScreensTest {
         rule.onNodeWithText("Sounds like: low voice").assertExists()
     }
 
+    @Test fun tappingATempoTurnsTheMetronomeOn() {
+        var tempo by mutableStateOf<Int?>(null)
+        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { true }, {}, {}, {}, tempo) { tempo = it } }
+        rule.onNodeWithText("Metronome on", substring = true).assertDoesNotExist()
+        val pad = rule.onNodeWithContentDescription("Tap tempo", substring = true)
+        var last = rule.mainClock.currentTime
+        fun tap() = pad.performTouchInput { down(center); advanceEventTime(80); up() }.also { rule.mainClock.advanceTimeBy(600 - (rule.mainClock.currentTime - last)); last = rule.mainClock.currentTime }
+        tap(); tap(); rule.runOnIdle { assertEquals(null, tempo) }; rule.onNodeWithText("Keep going").assertExists()
+        tap(); tap(); rule.runOnIdle { assertEquals(100.0, tempo!!.toDouble(), 3.0) } // the test clock moves in frames
+        rule.onNodeWithText("Metronome on, $tempo BPM").assertExists(); shot("tempo")
+        rule.onNodeWithText("Turn off").performClick(); rule.runOnIdle { assertEquals(null, tempo) }
+    }
+
+    @Test fun metronomeCountsInThenShowsTheBeat() {
+        var beat by mutableStateOf(-2f)
+        rule.mainClock.autoAdvance = false
+        show { CaptureScreen(Mic.RECORDING, Live(2.4, List(24) { 60f }, .1f), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, { beat }) }
+        rule.mainClock.advanceTimeBy(100)
+        rule.onNodeWithText("3").assertExists(); rule.onNodeWithText("Listening…").assertDoesNotExist(); shot("countin")
+        beat = 5.2f; rule.mainClock.advanceTimeBy(100)
+        rule.onNodeWithText("Listening…").assertExists(); rule.onNodeWithText("96 BPM").assertExists(); shot("beat")
+    }
+
     @Test fun shutterHoldsAndTaps() {
         var mic by mutableStateOf(Mic.IDLE); var stops = 0
         show { CaptureScreen(mic, Live(), null, emptyList(), null, false, { mic = Mic.RECORDING; true }, { stops++; mic = Mic.IDLE }, {}, {}) }

@@ -7,7 +7,7 @@
 | What the voice meant | Key and tuning fitted together to the pitches as sung, before any rounding; notes go to the closest note of that key, slides and drop-outs are joined (`Key.ofSung`, `Listener.tidy`) |
 | Notes and chords of an instrument | Basic Pitch; chords are major and minor triads fitted to its output with a cost for changing (`Harmony.kt`) |
 | Chords or a riff | How often two or more keys sound together |
-| Tempo | The beat length on which most note starts agree, 66–170 BPM |
+| Tempo | The tapped one, if any: the ticks (6 kHz) are found in the recording, which gives the bar lines, then filtered out (`Metronome.kt`). Otherwise the beat length on which most note starts agree, 66–170 BPM |
 | Key | Krumhansl–Kessler profiles |
 
 ## Measured

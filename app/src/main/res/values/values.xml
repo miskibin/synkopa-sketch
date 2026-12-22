@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Synkopa Sketch</string>
+    <color name="background">#17191D</color>
+    <style name="Theme.Sketch" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

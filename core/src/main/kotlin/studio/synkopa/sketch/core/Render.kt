@@ -1,0 +1,71 @@
+package studio.synkopa.sketch.core
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+
+/** Plays notes from the bundled samples: the nearest recorded key, resampled to the wanted one. */
+class Instruments {
+    private class Sample(val key: Int, val audio: Audio)
+    private val sounds = HashMap<Sound, List<Sample>>()
+
+    private fun samples(s: Sound) = synchronized(sounds) { sounds.getOrPut(s) {
+        when (s) {
+            Sound.BASS -> listOf("bass808-C1" to 24)
+            Sound.EPIANO -> listOf("epiano-C3" to 48)
+            else -> listOf("C2" to 36, "Fs2" to 42, "C3" to 48, "Fs3" to 54, "C4" to 60, "Fs4" to 66, "C5" to 72, "Fs5" to 78, "C6" to 84).map { (n, k) -> "piano-$n" to k }
+        }.map { (n, k) -> Sample(k, Wav.read(Instruments::class.java.getResourceAsStream("/sounds/$n.wav")!!)) }
+    } }
+
+    /** Adds a note to [out] (at [rate]); what rings past the end wraps to the start, as in a loop. */
+    fun play(out: FloatArray, rate: Int, sound: Sound, key: Int, start: Double, length: Double, gain: Float) {
+        val s = samples(sound).minBy { abs(it.key - key) }
+        val x = s.audio.samples
+        val ratio = 2.0.pow((key - s.key) / 12.0) * s.audio.rate / rate
+        val hold = (length * rate).toInt(); val release = (0.12 * rate).toInt()
+        val n = min(hold + release, ((x.size - 2) / ratio).toInt())
+        val from = (start * rate).toInt()
+        for (i in 0 until n) {
+            val p = i * ratio; val k = p.toInt(); val f = (p - k).toFloat()
+            val env = if (i < hold) 1f else 1 - (i - hold).toFloat() / release
+            out[(from + i) % out.size] += (x[k] + (x[k + 1] - x[k]) * f) * env * gain
+        }
+    }
+}
+
+/** Turns a take into a loop of samples, exactly [Take.loopSeconds] long. */
+class Renderer(private val instruments: Instruments = Instruments()) {
+    fun loop(take: Take, recording: Audio?, sound: Sound, rate: Int = 44100): Audio {
+        val out = FloatArray(max(1, (take.loopSeconds * rate).toInt()))
+        if (sound == Sound.ORIGINAL) recording?.let { original(take, it.resampled(rate), out) }
+        else for ((key, step, len) in voices(take, sound)) instruments.play(out, rate, sound, key, step * take.stepSeconds, len * take.stepSeconds, GAIN.getValue(sound))
+        val peak = out.maxOf { abs(it) }
+        // a quiet hum is brought up, a loud chord down, to the same peak
+        if (peak > 1e-4f) { val g = min(0.89f / peak, if (sound == Sound.ORIGINAL) 12f else 4f); for (i in out.indices) out[i] *= g }
+        return Audio(out, rate)
+    }
+
+    private fun original(take: Take, x: Audio, out: FloatArray) {
+        val from = (take.offset * x.rate).toInt()
+        val n = min(out.size, x.samples.size - from)
+        val fade = x.rate / 200 // 5 ms, so the loop point does not click
+        for (i in 0 until n) out[i] = x.samples[from + i] * min(1f, min((i + 1f) / fade, (n - i).toFloat() / fade))
+    }
+
+    companion object {
+        private val GAIN = mapOf(Sound.PIANO to 2.2f, Sound.EPIANO to 0.5f, Sound.BASS to 0.8f)
+
+        /** (key, step, length): the notes, or the chords as a bass note and a close triad. An 808 plays only low, one at a time. */
+        fun voices(take: Take, sound: Sound): List<Triple<Int, Int, Int>> {
+            val chords = take.chords.flatMap { c ->
+                val bass = 36 + c.root
+                if (sound == Sound.BASS) listOf(Triple(low(bass), c.step, c.len))
+                else listOf(Triple(bass, c.step, c.len)) + c.chord.tones.map { Triple(if (it < 7) 60 + it else 48 + it, c.step, c.len) }
+            }
+            return chords + take.notes.map { Triple(if (sound == Sound.BASS) low(it.key) else it.key, it.step, it.len) }
+        }
+
+        private fun low(key: Int): Int = 24 + Math.floorMod(key - 24, 12)
+    }
+}

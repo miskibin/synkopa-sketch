@@ -1,0 +1,145 @@
+package studio.synkopa.sketch.core
+
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipInputStream
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+
+private const val RATE = 44100
+private fun hz(key: Double) = 440 * 2.0.pow((key - 69) / 12)
+
+/** A voice-like tone: a few harmonics and vibrato. (key, start, length) in seconds. */
+private fun hum(notes: List<Triple<Int, Double, Double>>, seconds: Double, noise: Float = 0.002f): Audio {
+    val x = FloatArray((seconds * RATE).toInt()); val r = java.util.Random(1)
+    for ((key, start, len) in notes) {
+        var phase = 0.0; val n = (len * RATE).toInt()
+        for (i in 0 until n) {
+            phase += 2 * PI * hz(key + 0.15 * sin(2 * PI * 5.5 * i / RATE)) / RATE
+            val env = min(1.0, min(i / 1500.0, (n - i) / 1500.0))
+            x[(start * RATE).toInt() + i] += (env * 0.3 * (sin(phase) + 0.5 * sin(2 * phase) + 0.25 * sin(3 * phase))).toFloat()
+        }
+    }
+    for (i in x.indices) x[i] += noise * r.nextGaussian().toFloat()
+    return Audio(x, RATE)
+}
+
+class CoreTest {
+    private val beat = 60 / 100.0
+    private val tune = listOf(57, 60, 64, 62, 60, 57, 55, 57)
+    private val hummed = hum(tune.mapIndexed { i, k -> Triple(k, 0.4 + i * beat, beat * 0.85) }, 0.4 + 8 * beat + 0.3)
+    private val take = Take("take-1.wav", hummed.seconds, Source.LOW, 0.9, 100.0, 0.4, 2, "A minor", tune.mapIndexed { i, k -> Note(i * 4, 3, k) })
+
+    @Test fun findsTheHummedTune() {
+        val heard = NoteFinder().find(PitchTracker().track(hummed))
+        assertEquals(tune, heard.map { it.key })
+        heard.forEachIndexed { i, n -> assertEquals(0.4 + i * beat, n.start, 0.05) }
+    }
+
+    @Test fun hearsNothingInSilenceOrNoise() {
+        assertTrue(NoteFinder().find(PitchTracker().track(Audio(FloatArray(RATE * 2), RATE))).isEmpty())
+        val r = java.util.Random(3)
+        assertTrue(NoteFinder().find(PitchTracker().track(Audio(FloatArray(RATE * 2) { r.nextGaussian().toFloat() * 0.1f }, RATE))).size <= 1)
+        PitchTracker().track(Audio(FloatArray(10), RATE)); PitchTracker().track(Audio(FloatArray(0), RATE))
+    }
+
+    @Test fun listenerMakesALoopFromAHum() = Listener().use { l ->
+        val t = l.hear(hummed, "take-1.wav", Source.LOW)
+        assertEquals(tune, t.notes.map { it.key })
+        assertEquals("tempo ${t.bpm}", 100.0, t.bpm, 1.0)
+        assertEquals(2, t.bars)
+        assertEquals(List(8) { it * 4 }, t.notes.map { it.step })
+        assertEquals("A minor", t.key)
+        assertThrows(Listener.Silence::class.java) { l.hear(Audio(FloatArray(RATE), RATE), "x") }
+        assertNull(l.guess(Audio(FloatArray(100), RATE)))
+    }
+
+    @Test fun listenerFindsChordsOfItsOwnPiano() = Listener().use { l ->
+        val chords = listOf(9 to true, 5 to false, 0 to false, 7 to false)
+        val written = Take("", 0.0, Source.PIANO, 1.0, 96.0, 0.0, 4, null, emptyList(),
+            chords.flatMapIndexed { i, (r, m) -> List(4) { ChordBlock(i * 16 + it * 4, 4, r, m) } })
+        val t = l.hear(Renderer().loop(written, null, Sound.PIANO), "x", Source.PIANO)
+        assertEquals(listOf("Am", "F", "C", "G"), t.chords.map { it.chord.name })
+        assertEquals(listOf(0, 16, 32, 48), t.chords.map { it.step })
+        assertEquals(96.0, t.bpm, 1.0); assertEquals(4, t.bars)
+        assertTrue(l.guess(Renderer().loop(written, null, Sound.PIANO)) != null)
+    }
+
+    @Test fun tempoChangeKeepsNotesOnTheRecording() {
+        val double = take.atTempo(200.0)
+        assertEquals(4, double.bars); assertEquals(take.notes.map { it.step * 2 }, double.notes.map { it.step })
+        assertEquals(take.loopSeconds, double.loopSeconds, 1e-9)
+        assertEquals(take.notes, double.atTempo(100.0).notes)
+        assertEquals(Take.MAX_BPM, take.atTempo(9999.0).bpm, 0.0)
+        val slow = take.atTempo(50.0); assertEquals(1, slow.bars); assertEquals(8, slow.notes.size)
+        val odd = take.atTempo(107.0); assertTrue(odd.notes.all { it.step + it.len <= odd.steps && it.len > 0 })
+    }
+
+    @Test fun fixingNotesStaysInsideTheLoopAndTheKey() {
+        val n = take.notes; val key = Key.parse("A minor")
+        assertEquals(59, Fix.move(n, 0, 1, key)[0].key); assertEquals(58, Fix.move(n, 0, 1, null)[0].key); assertEquals(69, Fix.move(n, 0, 12, key)[0].key)
+        assertSame(n, Fix.shift(n, 0, -1, take.steps))
+        val left = Fix.shift(n, 1, -2, take.steps); assertEquals(2, left[1].step); assertEquals(2, left[0].len)
+        assertSame(n, Fix.stretch(n, 0, 2, take.steps)); assertEquals(4, Fix.stretch(n, 0, 1, take.steps)[0].len)
+        assertEquals(1, Fix.stretch(n.map { it.copy(len = 1) }, 0, -1, take.steps)[0].len)
+        assertEquals(7, Fix.remove(n, 3).size)
+        assertFalse(Fix.accept(listOf(Note(0, 1, 60, true)), 0)[0].unsure)
+    }
+
+    @Test fun keysAndChords() {
+        assertEquals("G major", Key.of(DoubleArray(12).also { w -> listOf(7, 9, 11, 0, 2, 4, 6, 7, 2, 11).forEach { w[it] += 1.0 } })?.name)
+        assertNull(Key.of(DoubleArray(12)))
+        for (c in Chord.all) assertEquals(c, Chord.parse(c.name))
+        assertEquals(listOf("C", "Dm", "Em", "F", "G", "Am"), Key(0, false).chords.map { it.name })
+        assertNull(Key.parse("nonsense")); assertNull(Chord.parse("H"))
+    }
+
+    @Test fun loopIsExactlyAsLongAsItsBars() {
+        for (s in Sound.entries) {
+            val a = Renderer().loop(take, hummed, s)
+            assertEquals(s.name, take.loopSeconds, a.seconds, 0.001)
+            assertTrue(s.name, a.samples.maxOf { abs(it) } in 0.3f..0.9f)
+        }
+        // the piano plays what is written: the same finder hears the same tune in it
+        val heard = NoteFinder().find(PitchTracker().track(Renderer().loop(take, null, Sound.EPIANO)))
+        assertEquals(tune, heard.map { it.key })
+    }
+
+    @Test fun midiHoldsTempoKeyAndNotes() {
+        val b = Midi.write("Hum żółć", take)
+        assertEquals("MThd", String(b, 0, 4))
+        val hex = b.joinToString("") { "%02x".format(it) }
+        assertTrue(hex.contains("ff51030927c0")) // 600000 µs = 100 BPM
+        assertTrue(hex.contains("ff59020001")) // A minor: no sharps, minor
+        assertEquals(8, Regex("90[0-9a-f]{2}64").findAll(hex).count())
+        assertTrue(hex.endsWith("ff2f00"))
+        assertEquals(b.size - 22, java.nio.ByteBuffer.wrap(b, 18, 4).int)
+    }
+
+    @Test fun projectZipHoldsTheProjectAndTheRecording() {
+        for (s in Sound.entries) {
+            val out = ByteArrayOutputStream(); SynkopaProject.zip("My: hum / 1", take, hummed, s, out)
+            val files = HashMap<String, ByteArray>()
+            ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { z -> while (true) { val e = z.nextEntry ?: break; files[e.name] = z.readBytes() } }
+            assertEquals(setOf("My- hum - 1/My- hum - 1.synkopa", "My- hum - 1/My- hum - 1 Audio/My- hum - 1.wav"), files.keys)
+            val p = Json.parseToJsonElement(String(files.getValue("My- hum - 1/My- hum - 1.synkopa"))).jsonObject
+            assertEquals(100.0, p.getValue("bpm").jsonPrimitive.double, 0.0)
+            assertEquals(hummed.seconds, Wav.read(ByteArrayInputStream(files.values.maxBy { it.size })).seconds, 0.001)
+            File("build/exports").mkdirs(); File("build/exports/${s.name}.zip").writeBytes(out.toByteArray())
+        }
+        File("build/exports/hum.mid").writeBytes(Midi.write("Hum", take))
+        assertEquals("Sketch", SynkopaProject.fileName("")); assertEquals("a-b", SynkopaProject.fileName("a/b"))
+    }
+
+    @Test fun ideaSurvivesStorage() {
+        val idea = Idea("1", "Hum", 5, listOf(take, take.copy(chords = listOf(ChordBlock(0, 16, 9, true)))), 1, Sound.BASS)
+        assertEquals(idea, Json.decodeFromString<Idea>(Json.encodeToString(Idea.serializer(), idea)))
+    }
+}

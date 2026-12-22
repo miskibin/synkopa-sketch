@@ -56,7 +56,7 @@ enum class Send(val label: String, val about: String) {
     RECORDING("Recording", "WAV, all of it"),
 }
 
-class SketchModel(app: Application) : AndroidViewModel(app) {
+class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = true) : AndroidViewModel(app) {
     private val store = Store(File(app.filesDir, "ideas"))
     private val recorder = Recorder()
     private val clicker = Clicker()
@@ -72,11 +72,13 @@ class SketchModel(app: Application) : AndroidViewModel(app) {
     val live: StateFlow<Live> = liveState
     private var liveJob: Job? = null
     private var renderJob: Job? = null
+    /** The loop is to start as soon as it is ready, also when a change makes it anew before that. */
+    private var starting = false
 
     init {
         viewModelScope.launch { val all = withContext(Dispatchers.IO) { store.all() }; state.update { it.copy(ideas = all) } }
         // the networks take a moment to load: do it before the first recording needs them
-        viewModelScope.launch(hearing) { listener }
+        if (warmUp) viewModelScope.launch(hearing) { listener }
     }
 
     fun go(screen: Screen) {
@@ -229,10 +231,11 @@ class SketchModel(app: Application) : AndroidViewModel(app) {
 
     private fun render(id: String, play: Boolean = false) {
         renderJob?.cancel()
+        if (play) starting = true
         renderJob = viewModelScope.launch {
             val idea = state.value.idea(id) ?: return@launch
             try { player.set(loop(idea, sound(idea))) } catch (e: CancellationException) { throw e } catch (e: Exception) { stopPlaying(); return@launch say("Could not read the recording: ${e.message}") }
-            if (play) play()
+            if (starting) play()
         }
     }
 
@@ -240,8 +243,8 @@ class SketchModel(app: Application) : AndroidViewModel(app) {
         renderer.loop(idea.take, if (sound == Sound.ORIGINAL) Wav.read(store.audio(idea.id, idea.take.file)) else null, sound, Player.RATE)
     }
 
-    fun play() { player.play(); state.update { it.copy(playing = true) } }
-    fun stopPlaying() { renderJob?.cancel(); player.stop(); state.update { it.copy(playing = false) } }
+    fun play() { starting = false; player.play(); state.update { it.copy(playing = true) } }
+    fun stopPlaying() { starting = false; renderJob?.cancel(); player.stop(); state.update { it.copy(playing = false) } }
     fun position() = player.position()
 
     /** Leaving the app: a recording is finished and kept, playback stops. */

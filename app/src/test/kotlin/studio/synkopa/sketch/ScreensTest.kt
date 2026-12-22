@@ -166,6 +166,18 @@ class ScreensTest {
         rule.onNodeWithText("About").performClick(); shot("about")
     }
 
+    @Test fun aQuickChangeDoesNotKeepTheLoopFromPlaying() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        Store(File(app.filesDir, "ideas")).save(hum.copy(sound = Sound.VIOLIN))
+        val m = SketchModel(app, warmUp = false); val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun until(ms: Long = 20_000, ok: () -> Boolean): Boolean { val end = System.nanoTime() + ms * 1_000_000; while (System.nanoTime() < end) { looper.idle(); if (ok()) return true; Thread.sleep(5) }; return false }
+        assertTrue(until { m.ui.value.ideas.isNotEmpty() })
+        m.go(Screen.Open("a")); m.change(m.ui.value.ideas[0].copy(sound = Sound.PIANO))
+        assertTrue(until { m.ui.value.playing })
+        // stopped, it stays stopped when something is changed
+        m.stopPlaying(); m.change(m.ui.value.ideas[0].copy(sound = Sound.GUITAR)); assertFalse(until(1500) { m.ui.value.playing })
+    }
+
     @Test fun cannotUseTheInternet() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         val asked = app.packageManager.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toList()

@@ -20,7 +20,7 @@ private fun hz(key: Double) = 440 * 2.0.pow((key - 69) / 12)
 private fun hum(notes: List<Triple<Int, Double, Double>>, seconds: Double, noise: Float = 0.002f): Audio {
     val x = FloatArray((seconds * RATE).toInt()); val r = java.util.Random(1)
     for ((key, start, len) in notes) {
-        var phase = 0.0; val n = (len * RATE).toInt()
+        var phase = start * 1000 /* no two notes begin alike */; val n = (len * RATE).toInt()
         for (i in 0 until n) {
             phase += 2 * PI * hz(key + 0.15 * sin(2 * PI * 5.5 * i / RATE)) / RATE
             val env = min(1.0, min(i / 1500.0, (n - i) / 1500.0))
@@ -72,44 +72,67 @@ class CoreTest {
     }
 
     /** A bar of count-in, then the hum [late] seconds behind the ticks, which reach the microphone at [level], [lag] seconds after they should. */
-    private fun toMetronome(bpm: Int, late: Double, level: Float, lag: Double, notes: List<Pair<Int, Int>> = tune.mapIndexed { i, k -> k to i * 4 }): Pair<Audio, Double> {
-        val rate = 44100; val m = Metronome(bpm, rate); val step = 60.0 / bpm / 4; val down = m.downbeat.toDouble() / rate + lag
-        val sung = hum(notes.map { (k, s) -> Triple(k, down + late + s * step, step * 3.3) }, down + late + (notes.last().second + 5) * step, 0.004f).resampled(rate)
-        val ticks = FloatArray(sung.samples.size).also { m.fill(it, -(lag * rate).toLong()) }
-        return Audio(FloatArray(ticks.size) { sung.samples[it] + level * ticks[it] }, rate) to down - lag
+    private fun toMetronome(m: Metronome, late: Double, level: Float, lag: Double, notes: List<Pair<Int, Int>> = tune.mapIndexed { i, k -> k to i * 4 }, noise: Float = 0.004f): Pair<Audio, Double> {
+        val step = m.beat / 4.0 / m.rate; val down = m.downbeat.toDouble() / m.rate + lag
+        val sung = hum(notes.map { (k, s) -> Triple(k, down + late + s * step, step * 3.3) }, down + late + (notes.last().second + 5) * step, noise).resampled(m.rate)
+        val ticks = FloatArray(sung.samples.size).also { m.fill(it, -(lag * m.rate).toLong()) }
+        return Audio(FloatArray(ticks.size) { sung.samples[it] + level * ticks[it] }, m.rate) to down - lag
     }
 
-    @Test fun metronomeIsFoundAndCutOut() {
-        for (lag in listOf(0.0, 0.08, 0.21)) {
-            val (audio, guess) = toMetronome(96, 0.05, 0.1f, lag); val (cut, beat) = Metronome.cut(audio, 96, guess)
+    @Test fun metronomeIsFoundAndTakenOut() {
+        for (note in listOf(null, 9)) for (lag in listOf(0.0, 0.08, 0.21)) {
+            val m = Metronome(96, note); val level = 0.4f
+            val (audio, guess) = toMetronome(m, 0.05, level, lag, noise = 0.001f); val (cut, beat) = Metronome.cut(audio, m, 96, guess)
             assertEquals("lag $lag", audio.seconds - (guess + lag), cut.seconds - beat.at, 0.006)
             // what is left of the ticks, against the same recording without them
-            val (clean, _) = toMetronome(96, 0.05, 0f, lag); val quiet = Metronome.quiet(clean).samples; val from = quiet.size - cut.samples.size
-            val left = cut.samples.indices.maxOf { abs(cut.samples[it] - quiet[from + it]) }
-            assertTrue("left $left", left < 0.1 * 0.9 * 0.05)
+            val clean = toMetronome(m, 0.05, 0f, lag, noise = 0.001f).first.samples; val from = clean.size - cut.samples.size
+            val ticks = rms(FloatArray(cut.samples.size) { audio.samples[from + it] - clean[from + it] }, 0, cut.samples.size)
+            val left = rms(FloatArray(cut.samples.size) { cut.samples[it] - clean[from + it] }, 0, cut.samples.size)
+            // (the gap at 6 kHz also turns the phase of the voice a little)
+            assertTrue("note $note lag $lag: $ticks to $left", left < ticks * if (note == null) 0.16 else 0.07)
         }
         // on headphones there is nothing to hear: the clock decides, and the sound is left alone
-        val (audio, guess) = toMetronome(96, 0.05, 0f, 0.0); val (cut, beat) = Metronome.cut(audio, 96, guess)
-        assertEquals(guess, audio.seconds - cut.seconds + beat.at, 0.001)
-        assertEquals(audio.samples.last(), cut.samples.last(), 0f)
-        Metronome.cut(Audio(FloatArray(400), 44100), 96, 3.0)
+        for (note in listOf(null, 9)) {
+            val m = Metronome(96, note); val (audio, guess) = toMetronome(m, 0.05, 0f, 0.0); val (cut, beat) = Metronome.cut(audio, m, 96, guess)
+            assertEquals(guess, audio.seconds - cut.seconds + beat.at, 0.001)
+            assertArrayEquals(audio.samples.takeLast(48000).toFloatArray(), cut.samples.takeLast(48000).toFloatArray(), 0f)
+        }
+        Metronome.cut(Audio(FloatArray(400), 48000), Metronome(96), 96, 3.0)
     }
 
-    @Test fun quietLeavesTheVoiceAlone() {
-        val x = Audio(FloatArray(44100) { (0.5 * sin(2 * PI * 3000 * it / 44100)).toFloat() }, 44100)
-        assertEquals(rms(x.samples, 9000, 44100), rms(Metronome.quiet(x).samples, 9000, 44100), 0.01)
+    @Test fun aLoudFirstBeatAndAMovingHandAreFollowed() {
+        val m = Metronome(100, 9); val (clean, guess) = toMetronome(m, 0.0, 0f, 0.05, noise = 0.001f); val (full, _) = toMetronome(m, 0.0, 1.5f, 0.05, noise = 0.001f)
+        val n = clean.samples.size; val ticks = FloatArray(n) { full.samples[it] - clean.samples[it] }
+        // a small speaker flattens what is loud, and the phone is slowly turned away
+        val heard = FloatArray(n) { val t = kotlin.math.tanh(1.5 * ticks[it]).toFloat() / 1.5f * (1f - 0.3f * it / n); t }
+        val bleed = Bleed(m); val x = FloatArray(n) { clean.samples[it] + heard[it] }
+        assertTrue(bleed.learn(x, guess)); val out = bleed.clean(x, 0); val from = m.downbeat
+        val left = rms(FloatArray(n) { out[it] - clean.samples[it] }, from, n); val had = rms(heard, from, n)
+        assertTrue("$had to $left", left < had * 0.15)
+        // a piece of it is the same as that piece of the whole
+        assertArrayEquals(out.copyOfRange(100_000, 110_000), bleed.clean(x.copyOfRange(100_000, 110_000), 100_000), 0f)
+    }
+
+    @Test fun baseNoteSetsTheKey() = Listener().use { l ->
+        val x = hum(tune.mapIndexed { i, k -> Triple(k, i * .5, .4) }, 5.0, 0.004f)
+        // the same notes, seen from their minor and from their major side
+        for ((root, key) in listOf(9 to "A minor", 0 to "C major")) {
+            val t = l.hear(x, "x", Source.LOW, root = root)
+            assertEquals(key, t.key); assertEquals(root, t.root); assertEquals(tune, t.notes.map { it.key }); assertEquals(3, t.keys.distinct().size)
+        }
+        assertEquals(261.63, Metronome.hz(0), 0.01)
     }
 
     @Test fun listenerKeepsToTheMetronome() = Listener().use { l ->
         // off the beat and with rests, which left alone reads as another tempo; the first bar is silent
         // the second one comes in on the third beat, which only the metronome can tell
-        for (at in listOf(listOf(16, 22, 28, 32, 38, 44, 48, 56), listOf(24, 28, 32, 36, 42, 48, 52, 56))) for (level in listOf(0.1f, 0f)) {
-            val notes = tune.zip(at)
-            val (audio, guess) = toMetronome(84, 0.06, level, if (level > 0) 0.12 else 0.0, notes); val (cut, beat) = Metronome.cut(audio, 84, guess)
-            val t = l.hear(cut, "x", Source.LOW, beat)
-            assertEquals(84.0, t.bpm, 0.0); assertEquals(tune, t.notes.map { it.key })
+        for (at in listOf(listOf(16, 22, 28, 32, 38, 44, 48, 56), listOf(24, 28, 32, 36, 42, 48, 52, 56))) for (note in listOf(null, 9)) for (level in listOf(0.3f, 0f)) {
+            val notes = tune.zip(at); val m = Metronome(84, note)
+            val (audio, guess) = toMetronome(m, 0.06, level, if (level > 0) 0.12 else 0.0, notes); val (cut, beat) = Metronome.cut(audio, m, 84, guess)
+            val t = l.hear(cut, "x", Source.LOW, beat, note)
+            assertEquals(84.0, t.bpm, 0.0); assertEquals("$note $level", tune, t.notes.map { it.key })
             assertEquals(notes.map { it.second - 16 }, t.notes.map { it.step })
-            assertEquals(beat, t.beat); assertEquals(3, t.keys.distinct().size); assertEquals(t.key, t.keys[0]); assertEquals(t, l.hear(cut, "x", Source.LOW, t.beat))
+            assertEquals(beat, t.beat); assertEquals(3, t.keys.distinct().size); assertEquals(t.key, t.keys[0]); assertEquals(t, l.hear(cut, "x", Source.LOW, t.beat, t.root))
         }
     }
 

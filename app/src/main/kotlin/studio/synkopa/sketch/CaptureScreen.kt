@@ -34,21 +34,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import studio.synkopa.sketch.core.Idea
 import studio.synkopa.sketch.core.Metronome
+import studio.synkopa.sketch.core.PITCH_NAMES
 import studio.synkopa.sketch.core.Taps
 import kotlin.math.floor
 
 @Composable
-fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, target: Idea?, micBlocked: Boolean, down: () -> Boolean, stop: () -> Unit, openIdeas: () -> Unit, openSettings: () -> Unit, tempo: Int? = null, beats: () -> Float = { 0f }, setTempo: (Int?) -> Unit = {}) {
+fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, target: Idea?, micBlocked: Boolean, down: () -> Boolean, stop: () -> Unit, openIdeas: () -> Unit, openSettings: () -> Unit, tempo: Int? = null, beats: () -> Float = { 0f }, setTempo: (Int?) -> Unit = {}, note: Int? = null, setNote: (Int?) -> Unit = {}) {
     val give = rememberUpdatedState(setTempo); val tapping = remember { Tapping(give) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(Icons.logo, C.yellow, 28.dp)
-            target?.let { Label("New take of ${it.name}", Modifier.padding(start = 14.dp), color = C.soft, lines = 1) }
-        }
+        if (target == null) Spacer(Modifier.height(12.dp)) else Label("New take of ${target.name}", Modifier.padding(start = 8.dp, top = 14.dp, bottom = 14.dp), color = C.soft, lines = 1)
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.well).then(if (mic == Mic.RECORDING) Modifier.border(2.dp, C.red, RoundedCornerShape(18.dp)) else Modifier)) {
             val beat = if (mic != Mic.RECORDING || tempo == null) 0 else { var b by remember { mutableIntStateOf(-Metronome.COUNT_IN) }; LaunchedEffect(Unit) { while (true) withFrameNanos { b = floor(beats()).toInt() } }; b }
             if (mic == Mic.RECORDING && beat < 0) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -57,9 +56,12 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
             }
             if (mic == Mic.RECORDING && beat >= 0) Trace(live, Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 110.dp, bottom = 70.dp))
             if (mic == Mic.IDLE) BoxWithConstraints { val tight = maxHeight < 330.dp * LocalDensity.current.fontScale /* a small phone, or large text */; Column(Modifier.fillMaxSize().padding(20.dp)) {
-                Label(if (tight) "Hum it. Play it." else "Hum it.\nPlay it.", size = if (tight) 26 else 40, weight = 600)
-                if (ideas.isEmpty()) Label("Voice, guitar or piano. The app finds the tempo, key and notes.", Modifier.padding(top = 10.dp).widthIn(max = 290.dp), color = C.soft)
+                if (ideas.isEmpty()) {
+                    Label(if (tight) "Hum it. Play it." else "Hum it.\nPlay it.", size = if (tight) 26 else 40, weight = 600)
+                    if (!tight) Label("Voice, guitar or piano. The app finds the tempo, key and notes.", Modifier.padding(top = 10.dp).widthIn(max = 290.dp), color = C.soft)
+                }
                 TapTempo(tempo, tight, tapping, { setTempo(null) }, Modifier.weight(1f).fillMaxWidth())
+                BaseNote(note, tight, setNote)
                 message?.let { Label(it, Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, 15, color = C.orange) }
                 if (micBlocked) Press("Open settings", openSettings, Modifier.padding(top = 10.dp), bg = C.blueDeep, fg = C.blueSoft)
             } }
@@ -69,7 +71,7 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
                     Mic.RECORDING -> if (beat >= 0) {
                         if (tempo != null) Row(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                             for (i in 0..3) Box(Modifier.size(12.dp).clip(CircleShape).background(if (i == beat % 4) C.yellow else C.raised))
-                            Label("$tempo BPM", Modifier.padding(start = 4.dp), 15, color = C.soft)
+                            Label("$tempo BPM" + if (note == null) "" else " · ${PITCH_NAMES[note]}", Modifier.padding(start = 4.dp), 15, color = C.soft)
                         }
                         Label("%d:%04.1f".format(java.util.Locale.ROOT, (live.seconds / 60).toInt(), live.seconds % 60), size = 34, weight = 500, mono = true)
                         Label(live.heard?.let { "Sounds like: ${it.lowercase()}" } ?: "Listening…", Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, 18, 600, if (live.heard == null) C.dim else C.yellow)
@@ -146,6 +148,22 @@ private fun TapTempo(tempo: Int?, tight: Boolean, tapping: Tapping, turnOff: () 
                 Press("Turn off", turnOff, Modifier.padding(top = 10.dp), bg = C.raised, describe = "Turn the metronome off")
             }
         }
+    }
+}
+
+/** An octave of keys to choose the note that the metronome plays and the key is built on. The chosen one, tapped again, lets go. */
+@Composable
+private fun BaseNote(note: Int?, tight: Boolean, set: (Int?) -> Unit) = Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Label(if (note == null) "Base note" else "Base note ${PITCH_NAMES[note]}", Modifier.padding(bottom = 8.dp), 15, if (note == null) 400 else 600, if (note == null) C.soft else C.text, lines = 1)
+    BoxWithConstraints(Modifier.widthIn(max = 340.dp).fillMaxWidth().height(if (tight) 60.dp else 76.dp)) {
+        val white = maxWidth / 7
+        @Composable fun key(n: Int, modifier: Modifier, colour: Color) = Box(modifier.padding(horizontal = 1.5.dp).clip(RoundedCornerShape(bottomStart = 7.dp, bottomEnd = 7.dp, topStart = 3.dp, topEnd = 3.dp)).background(if (n == note) C.yellow else colour)
+            .clickable(role = Role.RadioButton) { set(if (n == note) null else n) }.semantics { selected = n == note; contentDescription = "Base note ${PITCH_NAMES[n]}" }.padding(bottom = 4.dp), Alignment.BottomCenter) {
+            if (PITCH_NAMES[n].length == 1) Label(PITCH_NAMES[n], size = 13, weight = 500, color = if (n == note) C.ink else C.dim, lines = 1)
+        }
+        listOf(0, 2, 4, 5, 7, 9, 11).forEachIndexed { i, n -> key(n, Modifier.offset(x = white * i).size(white, maxHeight), C.raised) }
+        // a rim of the panel around the short keys sets them off
+        for ((n, i) in listOf(1 to 1, 3 to 2, 6 to 4, 8 to 5, 10 to 6)) Box(Modifier.offset(x = white * i - white * .36f).size(white * .72f, maxHeight * .6f).clip(RoundedCornerShape(bottomStart = 9.dp, bottomEnd = 9.dp)).background(C.well).padding(horizontal = 1.dp).padding(bottom = 2.5.dp)) { key(n, Modifier.fillMaxSize(), C.black) }
     }
 }
 

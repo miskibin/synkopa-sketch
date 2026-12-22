@@ -6,6 +6,7 @@ import android.media.AudioRecord
 import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import studio.synkopa.sketch.core.Audio
+import studio.synkopa.sketch.core.Metronome
 import kotlin.concurrent.thread
 
 /** Records the microphone into memory, mono. Needs the RECORD_AUDIO permission. */
@@ -55,8 +56,8 @@ class Recorder {
         return System.nanoTime() - (seconds * 1e9).toLong()
     }
 
-    /** The last [seconds] recorded so far. */
-    fun recent(seconds: Double): Audio = synchronized(lock) { Audio(data.copyOfRange(maxOf(0, size - (seconds * RATE).toInt()), size), RATE) }
+    /** The last [seconds] recorded so far, and the frame they begin at. */
+    fun recent(seconds: Double): Pair<Audio, Int> = synchronized(lock) { val from = maxOf(0, size - (seconds * RATE).toInt()); Audio(data.copyOfRange(from, size), RATE) to from }
 
     fun stop(): Audio {
         running = false
@@ -65,5 +66,5 @@ class Recorder {
         return synchronized(lock) { Audio(data.copyOf(size), RATE).also { data = FloatArray(RATE * 20); size = 0 } }
     }
 
-    companion object { const val RATE = 44100; const val MAX_SECONDS = 180 }
+    companion object { /** The metronome's own rate, so that its beats fall on whole frames here too. */ const val RATE = Metronome.RATE; const val MAX_SECONDS = 180 }
 }

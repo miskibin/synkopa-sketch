@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 object C {
-    val bg = Color(0xFF17191D); val panel = Color(0xFF202329); val raised = Color(0xFF30343C); val well = Color(0xFF0F1115); val lit = Color(0xFF4A505B)
+    val bg = Color(0xFF17191D); val panel = Color(0xFF202329); val raised = Color(0xFF30343C); val well = Color(0xFF0F1115); val lit = Color(0xFF4A505B); val black = Color(0xFF1A1D22)
     val text = Color(0xFFF4F6F9); val soft = Color(0xFFC0C6CF); val dim = Color(0xFFA8B0BB); val ink = Color(0xFF12151A)
     val yellow = Color(0xFFFDB400); val blue = Color(0xFF4F8EF7); val blueSoft = Color(0xFFCFE0FF); val blueDeep = Color(0xFF2C3A52)
     val red = Color(0xFFE05263); val orange = Color(0xFFE8A33D)
@@ -97,10 +97,5 @@ object Icons {
         drawRoundRect(c, androidx.compose.ui.geometry.Offset(w * .34f, w * .04f), androidx.compose.ui.geometry.Size(w * .32f, w * .54f), androidx.compose.ui.geometry.CornerRadius(w * .16f))
         drawArc(c, 0f, 180f, false, androidx.compose.ui.geometry.Offset(w * .18f, w * .16f), androidx.compose.ui.geometry.Size(w * .64f, w * .58f), style = androidx.compose.ui.graphics.drawscope.Stroke(w * .08f))
         drawLine(c, androidx.compose.ui.geometry.Offset(w * .5f, w * .74f), androidx.compose.ui.geometry.Offset(w * .5f, w * .94f), w * .08f)
-    }
-    val logo: DrawScope.(Color) -> Unit = { _ ->
-        val u = size.width / 658
-        for ((x, y, w, grey) in listOf(listOf(204, 0, 454, 0), listOf(0, 140, 578, 0), listOf(0, 280, 329, 1), listOf(300, 420, 358, 1), listOf(80, 560, 578, 0), listOf(0, 700, 436, 0)))
-            drawRect(if (grey == 1) Color(0xFFD0D0D0) else C.yellow, androidx.compose.ui.geometry.Offset(x * u, y * u), androidx.compose.ui.geometry.Size(w * u, 96 * u))
     }
 }

@@ -50,6 +50,8 @@ data class Take(
     val beat: Beat? = null,
     /** The keys it may be in, the likeliest first. */
     val keys: List<String> = emptyList(),
+    /** The base note chosen before recording, 0 = C: the key is one of the two on it. */
+    val root: Int? = null,
 ) {
     val steps get() = bars * STEPS_PER_BAR
     val stepSeconds get() = 60 / bpm / 4

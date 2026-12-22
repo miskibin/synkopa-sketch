@@ -55,7 +55,7 @@ class ScreensTest {
     @Test fun metronomeStartsOnceTheTappingHasStopped() {
         var tempo by mutableStateOf<Int?>(null); val order = ArrayList<String>()
         rule.mainClock.autoAdvance = false
-        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { order += "record at $tempo"; true }, {}, {}, {}, tempo) { tempo = it } }
+        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { order += "record at $tempo"; true }, {}, {}, {}, tempo, setTempo = { tempo = it }) }
         val pad = rule.onNodeWithContentDescription("Tap tempo", substring = true)
         fun wait(ms: Long) = rule.mainClock.advanceTimeBy(ms)
         fun tap(gap: Long) { pad.performTouchInput { down(center); advanceEventTime(80); up() }; wait(gap - 80) }
@@ -72,14 +72,22 @@ class ScreensTest {
         rule.onNodeWithText("Turn off").performClick(); wait(50); assertNull(tempo)
     }
 
+    @Test fun baseNoteIsPickedOnAKeyboard() {
+        var note by mutableStateOf<Int?>(null)
+        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, note = note, setNote = { note = it }) }
+        for (n in listOf(0, 1, 6, 11, 9)) { rule.onNodeWithContentDescription("Base note ${PITCH_NAMES[n]}").performClick(); rule.runOnIdle { assertEquals(n, note) } }
+        rule.onNodeWithText("Base note A").assertExists(); shot("note")
+        rule.onNodeWithContentDescription("Base note A").performClick(); rule.runOnIdle { assertNull(note) }
+    }
+
     @Test fun metronomeCountsInThenShowsTheBeat() {
         var beat by mutableStateOf(-2f)
         rule.mainClock.autoAdvance = false
-        show { CaptureScreen(Mic.RECORDING, Live(2.4, List(24) { 60f }, .1f), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, { beat }) }
+        show { CaptureScreen(Mic.RECORDING, Live(2.4, List(24) { 60f }, .1f), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, { beat }, note = 9) }
         rule.mainClock.advanceTimeBy(100)
         rule.onNodeWithText("3").assertExists(); rule.onNodeWithText("Listening…").assertDoesNotExist(); shot("countin")
         beat = 5.2f; rule.mainClock.advanceTimeBy(100)
-        rule.onNodeWithText("Listening…").assertExists(); rule.onNodeWithText("96 BPM").assertExists(); shot("beat")
+        rule.onNodeWithText("Listening…").assertExists(); rule.onNodeWithText("96 BPM · A").assertExists(); shot("beat")
     }
 
     @Test fun shutterHoldsAndTaps() {

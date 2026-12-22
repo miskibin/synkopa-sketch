@@ -7,7 +7,9 @@
 | What the voice meant | Key and tuning fitted together to the pitches as sung, before any rounding; notes go to the closest note of that key, slides and drop-outs are joined (`Key.ofSung`, `Listener.tidy`) |
 | Notes and chords of an instrument | Basic Pitch; chords are major and minor triads fitted to its output with a cost for changing (`Harmony.kt`) |
 | Chords or a riff | How often two or more keys sound together |
-| Tempo | The tapped one, if any: the ticks (6 kHz) are found in the recording, which gives the bar lines, then filtered out (`Metronome.kt`). Otherwise the beat length on which most note starts agree, 66–170 BPM |
+| Tempo | The tapped one, if any: the first tick is found in the recording, which gives the bar lines. Otherwise the beat length on which most note starts agree, 66–170 BPM |
+| Metronome in the recording | Every tick is the same to the sample. How it comes back through speaker, case and room is learned in the count-in, and later wherever the singer rests, and subtracted (`Bleed` in `Metronome.kt`). The gain of each beat follows a moving phone |
+| Key, with a base note | The better of the major and the minor key on that note |
 | Key | Krumhansl–Kessler profiles |
 
 ## Measured
@@ -48,3 +50,17 @@ bench/build/install/bench/bin/bench offkey     # tunes sung out of tune
 bench/build/install/bench/bin/bench hear a.wav # everything the app makes of one recording
 bench/build/install/bench/bin/bench sources && python scripts/train_source.py $SKETCH_DATA
 ```
+
+## Singing next to the metronome
+
+`bench speaker`: 14 Vocadito takes, each after a count-in, plus the metronome through a simulated phone speaker (no low end, distortion, case, room). The metronome plays the note the tune has most of, the hardest to tell apart. "Loud" is as loud as the voice at its peak. The last columns say how well the found notes match those found without any metronome (F1).
+
+| Metronome | Level against the voice | After removal | Notes, not removed | Notes, removed |
+| --- | --- | --- | --- | --- |
+| Bare tick, loud | −2 dB | −23 dB | 0.99 | 1.00 |
+| Base note, soft | −9 dB | −35 dB | 0.66 | 1.00 |
+| Base note, loud | 1 dB | −32 dB | 0.42 | 0.99 |
+| Base note, very loud | 9 dB | −28 dB | 0.29 | 0.97 |
+| Base note, loud, the phone moves | 0 dB | −31 dB | 0.44 | 0.98 |
+
+This is a simulation. Real speakers and real phones have not been measured.

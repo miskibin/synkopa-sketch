@@ -24,19 +24,19 @@ class Listener : AutoCloseable {
         return sources.find(scores, PitchTracker().track(audio))
     }
 
-    /** [source] forces what was recorded, when the user corrects it; [beat] is the tempo it was played to. */
-    fun hear(audio: Audio, file: String, source: Source? = null, beat: Beat? = null): Take {
+    /** [source] forces what was recorded, when the user corrects it; [beat] is the tempo and [root] the base note it was played to. */
+    fun hear(audio: Audio, file: String, source: Source? = null, beat: Beat? = null, root: Int? = null): Take {
         val curve = PitchTracker().track(audio)
         val guess = source?.let { SourceGuess(it, 1.0) } ?: sources.find(yamnet.describe(audio) ?: throw Silence(), curve)
         if (guess.source.voice) {
             val heard = NoteFinder().find(curve)
             if (heard.isEmpty()) throw Silence()
-            return sung(audio, file, guess, heard, beat)
+            return sung(audio, file, guess, heard, beat, root)
         }
         val keys = basic.listen(audio)
         if (polyphony(keys) < CHORDS_FROM) {
             val heard = line(keys)
-            if (heard.isNotEmpty()) return melody(audio, file, guess, heard, beat)
+            if (heard.isNotEmpty()) return melody(audio, file, guess, heard, beat, root)
         }
         val struck = onsets(keys)
         val chords = ChordFinder().find(keys)
@@ -44,25 +44,26 @@ class Listener : AutoCloseable {
         val end = keys.notes.indices.last { f -> keys.notes[f].any { it > 0.3 } } * keys.hop
         val grid = Grid.fit(struck, end, beat)
         val blocks = grid.chords(chords.filter { it.end > struck.first().first })
-        return take(audio, file, guess, grid, Key.ofChords(chords), beat).copy(chords = blocks)
+        return take(audio, file, guess, grid, Key.ofChords(chords), beat, root).copy(chords = blocks)
     }
 
     /** A voice: tidied, pulled to its key and, when it is low, played an octave up, where a piano sings. */
-    private fun sung(audio: Audio, file: String, guess: SourceGuess, raw: List<HeardNote>, beat: Beat?): Take {
-        val keys = Key.sung(raw); val (key, off) = keys[0]
+    private fun sung(audio: Audio, file: String, guess: SourceGuess, raw: List<HeardNote>, beat: Beat?, root: Int?): Take {
+        val keys = Key.sung(raw).sortedByDescending { it.first.root == root }; val (key, off) = keys[0]
         val heard = tidy(raw.map { it.copy(pitch = it.pitch - off) }, key)
         val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end, beat)
         val middle = median(heard.map { it.pitch }.toDoubleArray())
-        return take(audio, file, guess, grid, keys.map { it.first }, beat).copy(notes = grid.sung(heard), octave = Renderer.octaveFor(middle)).tuned(true)
+        return take(audio, file, guess, grid, keys.map { it.first }, beat, root).copy(notes = grid.sung(heard), octave = Renderer.octaveFor(middle)).tuned(true)
     }
 
-    private fun melody(audio: Audio, file: String, guess: SourceGuess, heard: List<HeardNote>, beat: Beat?): Take {
+    private fun melody(audio: Audio, file: String, guess: SourceGuess, heard: List<HeardNote>, beat: Beat?, root: Int?): Take {
         val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end, beat)
-        return take(audio, file, guess, grid, Key.ofNotes(heard), beat).copy(notes = grid.notes(heard))
+        return take(audio, file, guess, grid, Key.ofNotes(heard), beat, root).copy(notes = grid.notes(heard))
     }
 
-    private fun take(audio: Audio, file: String, guess: SourceGuess, grid: Grid, keys: List<Key>, beat: Beat?) =
-        Take(file, audio.seconds, guess.source, guess.sure, grid.bpm, grid.start, grid.bars, keys.firstOrNull()?.name, beat = beat, keys = keys.take(3).map { it.name })
+    private fun take(audio: Audio, file: String, guess: SourceGuess, grid: Grid, keys: List<Key>, beat: Beat?, root: Int?) = keys.sortedByDescending { it.root == root }.let { all ->
+        Take(file, audio.seconds, guess.source, guess.sure, grid.bpm, grid.start, grid.bars, all.firstOrNull()?.name, beat = beat, keys = all.take(3).map { it.name }, root = root)
+    }
 
     private fun model(name: String) = Listener::class.java.getResourceAsStream("/models/$name.onnx")!!.use { it.readBytes() }
 

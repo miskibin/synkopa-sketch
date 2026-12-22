@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { blocked = false; m.record(); m.ui.value.mic == Mic.RECORDING }
                         else { ask.launch(Manifest.permission.RECORD_AUDIO); false }
                     }, stop = m::finish, openIdeas = { m.go(Screen.Ideas) }, openSettings = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) },
-                        tempo = ui.tempo, beats = m::beats, setTempo = m::tempo)
+                        tempo = ui.tempo, beats = m::beats, setTempo = m::tempo, note = ui.note, setNote = m::note)
                 }
                 is Screen.Open -> ui.idea(s.id)?.let { idea ->
                     IdeaScreen(idea, ui.playing, ui.busy, ui.message, m::position, m::change, { m.source(idea, it) }, m::play, m::stopPlaying, { m.back() }, { m.go(Screen.Capture(idea.id)) }, { m.go(Screen.FixNotes(idea.id)) }, { what -> m.send(idea, what) { startActivity(it) } }, { m.delete(idea.id) })

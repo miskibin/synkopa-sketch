@@ -12,15 +12,11 @@ class Clicker {
     private class Session(val track: AudioTrack, val metronome: Metronome) { @Volatile var alive = true }
     @Volatile private var session: Session? = null
 
-    fun start(bpm: Int): Boolean {
+    fun start(metronome: Metronome): Boolean {
         stop()
-        val rate = Player.RATE; val metronome = Metronome(bpm, rate)
+        val rate = metronome.rate
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-        val track = runCatching {
-            AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(maxOf(min, 4096 * 4)).build()
-        }.getOrNull() ?: return false
+        val track = runCatching { track(rate, maxOf(min, 4096 * 4), AudioTrack.MODE_STREAM) }.getOrNull() ?: return false
         if (track.state != AudioTrack.STATE_INITIALIZED) { track.release(); return false }
         track.play()
         val s = Session(track, metronome); session = s
@@ -31,6 +27,20 @@ class Clicker {
         }
         return true
     }
+
+    /** Plays the base note once. */
+    fun sample(note: Int) {
+        val x = Metronome.sample(note)
+        thread(name = "base note") {
+            val track = runCatching { track(x.rate, x.samples.size * 4, AudioTrack.MODE_STATIC) }.getOrNull() ?: return@thread
+            if (track.write(x.samples, 0, x.samples.size, AudioTrack.WRITE_BLOCKING) > 0) { runCatching { track.play() }; Thread.sleep((x.seconds * 1000).toLong() + 300) }
+            track.release()
+        }
+    }
+
+    private fun track(rate: Int, bytes: Int, mode: Int) = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+        .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+        .setTransferMode(mode).setBufferSizeInBytes(bytes).build()
 
     fun stop() { session?.alive = false; session = null }
 

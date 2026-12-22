@@ -1,4 +1,4 @@
-//! Renders single notes of Synkopa's instruments: bake <instrument> <kit dir> <out dir> <seconds> <keys lo:hi:step> <vels a,b,c>
+//! Renders single notes of Synkopa's instruments: bake <instrument> <kit dir> <out dir> <seconds> <keys lo:hi:step> <vels a,b,c> [articulation]
 use serde_json::json;
 use std::{path::{Path, PathBuf}, sync::Arc};
 use wave_engine::{keys::{self, KeysBank}, model::KeysState, poly, sources::Audio, Engine, NoPlugins};
@@ -53,13 +53,14 @@ fn main() {
     let secs: f64 = a[3].parse().unwrap();
     let r: Vec<u8> = a[4].split(':').map(|x| x.parse().unwrap()).collect();
     let vels: Vec<f64> = a[5].split(',').map(|x| x.parse().unwrap()).collect();
+    let articulation = a.get(6).map(|n| keys::articulations(id).iter().find(|x| x.name == *n).expect("articulation").key);
     let (ch, bank) = if let Some(info) = keys::instrument(id) {
-        let k = KeysState { space: 0.0, noise: 0.0, ..KeysState::preset(id) };
+        let k = KeysState { space: 0.0, noise: 0.0, articulation, ..KeysState::preset(id) };
         (json!({"kind":"keys","keys":k}), Some(Arc::new(KeysBank::load_instrument(info, kit).unwrap())))
     } else {
         (json!({"kind":"synth","synth":poly::preset_state(id).expect("preset")}), None)
     };
-    let shown = if keys::instrument(id).is_some() { json!({"kind":"keys","keys":KeysState::preset(id)}) } else { ch.clone() };
+    let shown = if keys::instrument(id).is_some() { json!({"kind":"keys","keys":KeysState { articulation, ..KeysState::preset(id) }}) } else { ch.clone() };
     std::fs::write(out.join("channel.json"), shown.to_string()).unwrap();
     for key in (r[0]..=r[1]).step_by(r[2] as usize) {
         for v in &vels {

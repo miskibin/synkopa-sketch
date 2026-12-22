@@ -121,16 +121,19 @@ class CoreTest {
     @Test fun octaveMovesWhatIsPlayedNotWhatWasSung() {
         val up = take.copy(octave = 1)
         assertEquals(tune.map { it + 12 }, Renderer.voices(up, Sound.PIANO).map { it.key })
-        assertEquals(Renderer.voices(take, Sound.BASS).map { it.key + 12 }, Renderer.voices(up, Sound.BASS).map { it.key })
+        assertEquals(Renderer.voices(take, Sound.CELLO_PIZZ).map { it.key + 12 }, Renderer.voices(up, Sound.CELLO_PIZZ).map { it.key })
     }
 
-    @Test fun bassKeepsTheTune() {
-        for (octave in listOf(0, -24)) {
-            val t = take.copy(notes = take.notes.map { it.copy(key = it.key + octave) }, octave = if (octave == 0) 0 else 1)
-            val low = Renderer.voices(t, Sound.BASS).map { it.key }
-            assertEquals(tune.zipWithNext { a, b -> b - a }, low.zipWithNext { a, b -> b - a })
-            assertTrue("$low", low.all { it in 28..52 })
+    @Test fun violinAndCelloPlayTheWholeTuneInTheirRange() {
+        for ((sound, range) in mapOf(Sound.VIOLIN to 55..97, Sound.VIOLIN_PIZZ to 55..97, Sound.CELLO_PIZZ to 36..77)) for (octave in listOf(0, -24, 12)) {
+            val notes = take.notes.map { it.copy(key = it.key + octave) }
+            val t = take.copy(notes = notes, octave = Renderer.octaveFor(median(notes.map { it.key.toDouble() }.toDoubleArray())))
+            val plays = Renderer.voices(t, sound).map { it.key }
+            assertEquals(tune.zipWithNext { a, b -> b - a }, plays.zipWithNext { a, b -> b - a })
+            assertTrue("$sound $plays", plays.all { it in range })
         }
+        val chord = take.copy(notes = emptyList(), chords = (0..11).map { ChordBlock(it, 1, it, it % 2 == 0) })
+        assertTrue(Renderer.voices(chord, Sound.VIOLIN).all { it.key >= 55 })
     }
 
     @Test fun keysAndChords() {
@@ -148,21 +151,30 @@ class CoreTest {
             assertTrue(s.name, a.samples.maxOf { abs(it) } in 0.3f..0.9f)
         }
         // what sounds is what is written: the same finder hears the same tune in it
-        for (s in listOf(Sound.EPIANO, Sound.GUITAR)) assertEquals(s.name, tune, NoteFinder().find(PitchTracker().track(Renderer().loop(take, null, s).mono())).map { it.key })
+        for (s in listOf(Sound.GUITAR, Sound.VIOLIN)) {
+            val heard = NoteFinder().find(PitchTracker().track(Renderer().loop(take, null, s).mono())).map { it.key }
+            // a bow can swell twice in one note
+            assertEquals(s.name, Renderer.voices(take, s).map { it.key }, heard.filterIndexed { i, k -> i == 0 || k != heard[i - 1] })
+        }
     }
 
     @Test fun everyKeyOfEveryInstrumentIsInTune() {
         val r = Renderer()
-        for (s in Sound.entries - Sound.ORIGINAL) for (key in if (s == Sound.BASS) listOf(28, 41, 50) else listOf(41, 53, 59, 70, 77)) {
+        for (s in Sound.entries - Sound.ORIGINAL) for (key in when (s) { Sound.CELLO_PIZZ -> 36..76; Sound.PIANO -> 36..84 /* above, a grand is stretched sharp */; Sound.GUITAR -> 40..85; else -> 55..97 } step 5) {
             val one = Take("x", 2.0, Source.PIANO, 1.0, 120.0, 0.0, 1, notes = listOf(Note(0, 14, key, loud = 1.0)))
             val a = r.loop(one, null, s, 44100).mono(); val fft = Fft(1 shl 17)
-            val re = DoubleArray(fft.size) { if (it < a.frames) a.samples[it].toDouble() else 0.0 }; val im = DoubleArray(fft.size); fft.forward(re, im)
-            // the strongest partial of the first four near where it should be
-            val off = (1..4).map { h ->
+            // a bow swings, so its whole note counts; of a plucked one the start, before only the body rings
+            val window = if (s == Sound.VIOLIN) DoubleArray(a.frames) { 1.0 } else DoubleArray(1300) { 0.0 } + hann(20700)
+            val re = DoubleArray(fft.size) { if (it < min(a.frames, window.size)) a.samples[it] * window[it] else 0.0 }; val im = DoubleArray(fft.size); fft.forward(re, im)
+            // the first three partials agree, but for one the body of the instrument may pull aside
+            val off = median((1..3).map { h ->
                 val f = 440 * Math.pow(2.0, (key - 69) / 12.0) * h
-                val from = (f * 0.97 * fft.size / 44100).toInt(); val best = (from..(f * 1.03 * fft.size / 44100).toInt()).maxBy { re[it] * re[it] + im[it] * im[it] }
-                (re[best] * re[best] + im[best] * im[best]) to 1200 * Math.log(best * 44100.0 / fft.size / f) / Math.log(2.0)
-            }.maxBy { it.first }.second
+                val near = (f * 0.97 * fft.size / 44100).toInt()..(f * 1.03 * fft.size / 44100).toInt()
+                fun power(i: Int) = re[i] * re[i] + im[i] * im[i]
+                val all = near.sumOf { power(it) }
+                val at = if (s == Sound.VIOLIN) near.sumOf { it * power(it) } / all else near.maxBy { power(it) }.toDouble()
+                1200 * Math.log(at * 44100 / fft.size / f) / Math.log(2.0)
+            }.toDoubleArray())
             assertTrue("$s $key is $off cents off", abs(off) < 20)
         }
     }
@@ -172,13 +184,13 @@ class CoreTest {
             val a = Renderer().loop(take, null, s); val n = a.frames
             fun step(i: Int) = abs(a.samples[(i % n) * 2] - a.samples[((i + n - 1) % n) * 2])
             assertTrue(s.name, step(0) <= (1 until n).maxOf { step(it) } * 0.5)
-            assertTrue(s.name, a.samples.indices.any { it % 2 == 0 && a.samples[it] != a.samples[it + 1] } || s == Sound.BASS)
+            assertTrue(s.name, a.samples.indices.any { it % 2 == 0 && a.samples[it] != a.samples[it + 1] })
         }
     }
 
-    @Test fun bassCanBeHeardOnAPhone() {
+    @Test fun celloCanBeHeardOnAPhone() {
         // what is left above 150 Hz, roughly what a phone speaker plays
-        val a = Renderer().loop(take, null, Sound.BASS).mono(); val k = 1 - kotlin.math.exp(-2 * PI * 150 / a.rate)
+        val a = Renderer().loop(take, null, Sound.CELLO_PIZZ).mono(); val k = 1 - kotlin.math.exp(-2 * PI * 150 / a.rate)
         var low = 0.0; var low2 = 0.0; var rest = 0.0; var all = 0.0
         for (v in a.samples) { low += k * (v - low); val h = v - low; low2 += k * (h - low2); rest += (h - low2) * (h - low2); all += v * v }
         assertTrue("share ${rest / all}", rest / all > 0.03)
@@ -205,8 +217,8 @@ class CoreTest {
             assertEquals(100.0, p.getValue("bpm").jsonPrimitive.double, 0.0)
             assertEquals(hummed.seconds, Wav.read(ByteArrayInputStream(files.values.maxBy { it.size })).seconds, 0.001)
             val channel = p.getValue("channels").jsonArray.single().jsonObject
-            assertEquals(when (s) { Sound.BASS -> null; Sound.EPIANO -> "wurlitzer"; Sound.GUITAR -> "jazz-guitar"; Sound.STRINGS -> "strings"; else -> "grand-piano" }, channel["keys"]?.jsonObject?.get("instrument")?.jsonPrimitive?.content)
-            assertEquals(s == Sound.BASS, "synth" in channel)
+            assertEquals(when (s) { Sound.GUITAR -> "jazz-guitar"; Sound.VIOLIN, Sound.VIOLIN_PIZZ -> "solo-violin"; Sound.CELLO_PIZZ -> "cello"; else -> "grand-piano" }, channel["keys"]?.jsonObject?.get("instrument")?.jsonPrimitive?.content)
+            if (s == Sound.VIOLIN_PIZZ || s == Sound.CELLO_PIZZ) assertEquals("26", channel["keys"]?.jsonObject?.get("articulation")?.jsonPrimitive?.content)
             File("build/exports").mkdirs(); File("build/exports/${s.name}.zip").writeBytes(out.toByteArray())
             File("build/exports/${s.name}.wav").outputStream().use { Wav.write(Renderer().loop(take, hummed, s), it) }
         }
@@ -215,7 +227,7 @@ class CoreTest {
     }
 
     @Test fun ideaSurvivesStorage() {
-        val idea = Idea("1", "Hum", 5, listOf(take, take.copy(chords = listOf(ChordBlock(0, 16, 9, true)))), 1, Sound.BASS)
+        val idea = Idea("1", "Hum", 5, listOf(take, take.copy(chords = listOf(ChordBlock(0, 16, 9, true)))), 1, Sound.VIOLIN)
         assertEquals(idea, Json.decodeFromString<Idea>(Json.encodeToString(Idea.serializer(), idea)))
     }
 }

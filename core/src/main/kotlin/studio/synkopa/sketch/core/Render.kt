@@ -32,19 +32,24 @@ class Renderer(private val instruments: Instruments = Instruments()) {
     data class Voice(val key: Int, val step: Int, val len: Int, val loud: Double)
 
     companion object {
-        /** The notes, or the chords as a bass note and a close triad. A bass plays only low, one at a time. */
+        /** The notes, or the chords as a bass note and a close triad. A violin has no bass notes. */
         fun voices(take: Take, sound: Sound): List<Voice> {
+            val violin = sound == Sound.VIOLIN || sound == Sound.VIOLIN_PIZZ
             val chords = take.chords.flatMap { c ->
                 val bass = 36 + c.root
-                if (sound == Sound.BASS) listOf(Voice(if (bass > 43) bass - 12 else bass, c.step, c.len, 0.85))
-                else listOf(Voice(if (sound == Sound.GUITAR && bass < 40) bass + 12 else bass, c.step, c.len, 0.8)) + c.chord.tones.map { Voice(if (it < 7) 60 + it else 48 + it, c.step, c.len, 0.7) }
+                (if (violin) emptyList() else listOf(Voice(if (sound == Sound.GUITAR && bass < 40) bass + 12 else bass, c.step, c.len, 0.8))) +
+                    c.chord.tones.map { Voice(if (it < 7) 60 + it else 48 + it, c.step, c.len, 0.7) }
             }
-            // the whole tune moves by the same octaves, or it would not be the same tune
-            val up = take.octave * 12 - if (sound != Sound.BASS || take.notes.isEmpty()) 0 else {
-                val middle = median(take.notes.map { it.key.toDouble() }.toDoubleArray())
-                ((middle + 12 * octaveFor(middle) - 40) / 12).roundToInt() * 12
-            }
+            val up = 12 * (take.octave + when { take.notes.isEmpty() -> 0; violin -> home(take, 72, 55); sound == Sound.CELLO_PIZZ -> home(take, 50, 36); else -> 0 })
             return chords + take.notes.map { Voice((it.key + up).coerceIn(0, 127), it.step, it.len, 0.5 + it.loud / 2) }
+        }
+
+        /** Octaves that bring the tune, whole, nearest to where an instrument sings ([middle]), and not below its [lowest] note. */
+        private fun home(take: Take, middle: Int, lowest: Int): Int {
+            val sung = median(take.notes.map { it.key.toDouble() }.toDoubleArray())
+            var up = ((middle - sung) / 12).roundToInt()
+            while (take.notes.minOf { it.key } + 12 * up < lowest) up++
+            return up - octaveFor(sung)
         }
 
         /** A tune this low is played an octave up, where a piano sings. */

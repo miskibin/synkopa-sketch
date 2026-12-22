@@ -65,9 +65,15 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Take 1").performScrollTo().performClick(); assertEquals(0, last.current)
     }
 
+    @Test fun ideasWithASoundThatIsGoneStillOpen() {
+        val root = java.nio.file.Files.createTempDirectory("ideas").toFile(); val store = Store(root)
+        store.save(hum.copy(sound = Sound.PIANO)); val f = java.io.File(root, "${hum.id}/idea.json"); f.writeText(f.readText().replace("\"PIANO\"", "\"BASS\""))
+        assertEquals(listOf(hum.copy(sound = Sound.ORIGINAL)), store.all())
+    }
+
     @Test fun sendingSaysWhichInstrumentSynkopaMustDownload() {
-        show { Open(hum.copy(sound = Sound.STRINGS)) {} }
-        rule.onNodeWithText("Send").performClick(); rule.onNodeWithText("download the strings once (198 MB)", substring = true).assertExists()
+        show { Open(hum.copy(sound = Sound.VIOLIN_PIZZ)) {} }
+        rule.onNodeWithText("Send").performClick(); rule.onNodeWithText("download the violin once (135 MB)", substring = true).assertExists()
     }
 
     @Test fun keyPullsTheNotes() {

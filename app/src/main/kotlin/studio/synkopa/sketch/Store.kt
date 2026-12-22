@@ -8,7 +8,7 @@ import java.io.File
 
 /** Ideas on the phone: a folder each, with `idea.json` and its recordings. */
 class Store(private val root: File) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true /* a sound that is gone becomes the recording */; encodeDefaults = true }
 
     /** Newest first. A folder that cannot be read is left alone and skipped. */
     fun all(): List<Idea> = root.listFiles().orEmpty().mapNotNull { dir ->

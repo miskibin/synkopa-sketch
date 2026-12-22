@@ -10,7 +10,7 @@ Everything runs on the phone. The app has no network permission.
 
 - Hold the button to record, or tap to start and tap to stop (up to 3 minutes)
 - Finds the notes of a voice or a riff, and the chords of strummed guitar or piano (major and minor)
-- Loops the recording itself, or the notes on Synkopa's grand piano, electric piano, guitar, strings or synth bass
+- Loops the recording itself, or the notes on Synkopa's grand piano, guitar, solo violin, or a violin or cello played pizzicato
 - Pulls a voice to the key it is closest to, or leaves the notes as sung; the key and the octave can be changed
 - Corrections: what was recorded, tempo (also half and double), single chords, single notes. What the app is unsure about is marked
 - Several takes of one idea; a list of ideas with search

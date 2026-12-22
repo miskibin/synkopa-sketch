@@ -12,18 +12,18 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /**
- * Synkopa's instruments, as single notes rendered by its engine (scripts/sounds.py): every third
- * key at one to three velocities, in stereo. The room is the engine's own reverb, as its answer to a click.
+ * Synkopa's instruments, as single notes rendered by its engine (scripts/sounds.py): every second or
+ * third key at one to three velocities, in stereo. The room is the engine's own reverb, as its answer to a click.
  */
 class Instruments {
     /** Which notes were rendered, how long one rings after its key is let go, and its share of the room. */
-    private class Kit(val keys: IntProgression, val hits: List<Int>, val release: Double, val space: Double)
+    private class Kit(val keys: Iterable<Int>, val hits: List<Int>, val release: Double, val space: Double)
     private val kits = mapOf(
         Sound.PIANO to Kit(24..96 step 3, listOf(65, 80, 95), 0.5, 13.0),
-        Sound.EPIANO to Kit(33..96 step 3, listOf(65, 90), 0.3, 15.0),
         Sound.GUITAR to Kit(40..85 step 3, listOf(65, 90), 0.25, 13.0),
-        Sound.STRINGS to Kit(36..93 step 3, listOf(85), 1.2, 19.0),
-        Sound.BASS to Kit(24..60 step 3, listOf(85), 0.18, 0.0),
+        Sound.VIOLIN to Kit(55..97 step 2, listOf(85), 0.6, 24.0),
+        Sound.VIOLIN_PIZZ to Kit((55..93 step 2) - setOf(71, 73), listOf(85), 0.4, 24.0),
+        Sound.CELLO_PIZZ to Kit(36..76 step 2, listOf(85), 0.6, 25.0),
     )
     /** Decoded notes, the last used last: a note is about a megabyte, so only a loop's worth is kept. */
     private val notes = object : LinkedHashMap<String, Pcm>(64, 0.75f, true) {
@@ -66,7 +66,7 @@ class Instruments {
         }
     }
 
-    fun room(out: FloatArray, sound: Sound) { kits.getValue(sound).space.let { if (it > 0) room.add(out, it.toFloat()) } }
+    fun room(out: FloatArray, sound: Sound) { room.add(out, kits.getValue(sound).space.toFloat()) }
 }
 
 /** Interleaved stereo at 48 kHz. */

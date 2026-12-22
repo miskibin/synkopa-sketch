@@ -37,8 +37,8 @@ import studio.synkopa.sketch.core.*
 import kotlin.math.abs
 
 fun bpmText(bpm: Double) = if (abs(bpm - Math.round(bpm)) < .05) "${Math.round(bpm)}" else "%.1f".format(java.util.Locale.ROOT, bpm)
-/** Synkopa ships only the piano and the synth; the others it downloads when asked to. */
-private fun kit(s: Sound) = when (s) { Sound.EPIANO -> 21; Sound.GUITAR -> 211; Sound.STRINGS -> 198; else -> null }?.let { ". In Synkopa, download the ${s.label.lowercase()} once ($it MB)" } ?: ""
+/** Synkopa ships only the piano; the others it downloads when asked to. */
+private fun kit(s: Sound) = when (s) { Sound.GUITAR -> "guitar" to 211; Sound.VIOLIN, Sound.VIOLIN_PIZZ -> "violin" to 135; Sound.CELLO_PIZZ -> "cello" to 131; else -> null }?.let { (n, mb) -> ". In Synkopa, download the $n once ($mb MB)" } ?: ""
 private fun shortKey(name: String) = name.replace(" minor", "m").replace(" major", "")
 fun pitchName(key: Int) = PITCH_NAMES[Math.floorMod(key, 12)] + (key / 12 - 1)
 

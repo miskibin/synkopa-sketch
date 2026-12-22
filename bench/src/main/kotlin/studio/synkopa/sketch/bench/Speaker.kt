@@ -45,7 +45,7 @@ fun speaker(dir: File, own: File?) {
 }
 private data class Case(val name: String, val note: Int?, val loud: Double, val drift: Boolean = false)
 
-private fun small(x: FloatArray, room: DoubleArray, rate: Int): FloatArray {
+fun small(x: FloatArray, room: DoubleArray, rate: Int): FloatArray {
     val y = DoubleArray(x.size); var low = 0.0; val k = 1 - exp(-2 * PI * 500 / rate)
     for (i in x.indices) { low += k * (x[i] - low); val v = x[i] - low; y[i] = tanh(2.2 * v + 0.3 * v * v) }
     var n = 1; while (n < x.size + room.size) n *= 2

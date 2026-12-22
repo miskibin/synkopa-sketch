@@ -12,45 +12,42 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /**
- * Synkopa's instruments, as single notes rendered by its engine (scripts/sounds.py): every second or
+ * Synkopa's grand piano, as single notes rendered by its engine (scripts/sounds.py): every second or
  * third key at one to three velocities, in stereo. The room is the engine's own reverb, as its answer to a click.
  */
-class Instruments {
+class Piano {
     /** Which notes were rendered, how long one rings after its key is let go, and its share of the room. */
-    private class Kit(val keys: Iterable<Int>, val hits: List<Int>, val release: Double, val space: Double)
-    private val kits = mapOf(
-        Sound.PIANO to Kit(24..96 step 3, listOf(65, 80, 95), 0.5, 13.0),
-        Sound.GUITAR to Kit(40..85 step 3, listOf(65, 90), 0.25, 13.0),
-        Sound.VIOLIN to Kit(55..97 step 2, listOf(85), 0.6, 24.0),
-    )
+    private val keys = 24..96 step 3
+    private val hits = listOf(65, 80, 95)
+    private val release = 0.5
+    private val space = 13f
     /** Decoded notes, the last used last: a note is about a megabyte, so only a loop's worth is kept. */
     private val notes = object : LinkedHashMap<String, Pcm>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: Map.Entry<String, Pcm>) = size > 40
     }
     private val room by lazy { Room(Wav.stereo(open("room.wav"))) }
 
-    private fun open(name: String) = Instruments::class.java.getResourceAsStream("/sounds/$name")!!.use { it.readBytes() }
-    private fun note(s: Sound, key: Int, hit: Int): Pcm {
-        val name = "${s.name.lowercase()}/$key-$hit.opus"
+    private fun open(name: String) = Piano::class.java.getResourceAsStream("/sounds/$name")!!.use { it.readBytes() }
+    private fun note(key: Int, hit: Int): Pcm {
+        val name = "piano/$key-$hit.opus"
         return synchronized(notes) { notes.getOrPut(name) { Opus.decode(open(name)) } }
     }
 
     /** The Synkopa channel that sounds the same. */
-    fun channel(s: Sound): JsonObject = Json.parseToJsonElement(String(open("${s.name.lowercase()}.json"))).jsonObject
+    fun channel(): JsonObject = Json.parseToJsonElement(String(open("piano.json"))).jsonObject
 
     /** Adds a note to [out] (stereo, at [rate]); what rings past the end wraps to the start, as in a loop. */
-    fun play(out: FloatArray, rate: Int, sound: Sound, key: Int, start: Double, length: Double, loud: Double) {
-        val kit = kits.getValue(sound)
-        val near = kit.keys.minBy { abs(it - key) }; val hit = kit.hits.minBy { abs(it - loud * 100) }
-        val pcm = note(sound, near, hit); val x = pcm.samples
+    fun play(out: FloatArray, rate: Int, key: Int, start: Double, length: Double, loud: Double) {
+        val near = keys.minBy { abs(it - key) }; val hit = hits.minBy { abs(it - loud * 100) }
+        val pcm = note(near, hit); val x = pcm.samples
         val gain = (loud * 100 / hit).pow(1.5).toFloat() / 32768
         val ratio = 2.0.pow((key - near) / 12.0) * Opus.RATE / rate
-        val hold = (length * rate).toInt(); val release = (kit.release * rate).toInt()
-        val frames = out.size / 2; val last = ((x.size / 2 - 3) / ratio).toInt(); val n = min(hold + release, last)
+        val hold = (length * rate).toInt(); val tail = (release * rate).toInt()
+        val frames = out.size / 2; val last = ((x.size / 2 - 3) / ratio).toInt(); val n = min(hold + tail, last)
         val fade = min(rate / 20, n) // a note held longer than it was rendered
         val from = (start * rate).toInt()
         // 60 dB down when the release is over, and nothing there to click
-        val fall = 10.0.pow(-3.0 / release).toFloat(); var level = 1f
+        val fall = 10.0.pow(-3.0 / tail).toFloat(); var level = 1f
         for (i in 0 until n) {
             if (i >= hold) level *= fall
             val p = i * ratio; val k = p.toInt(); val f = (p - k).toFloat()
@@ -64,7 +61,7 @@ class Instruments {
         }
     }
 
-    fun room(out: FloatArray, sound: Sound) { room.add(out, kits.getValue(sound).space.toFloat()) }
+    fun room(out: FloatArray) { room.add(out, space) }
 }
 
 /** Interleaved stereo at 48 kHz. */

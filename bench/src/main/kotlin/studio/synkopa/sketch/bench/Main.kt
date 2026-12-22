@@ -17,7 +17,12 @@ fun main(args: Array<String>) {
         }
         "offkey" -> offKey(data)
         "speaker" -> speaker(File(data, "vocadito"), args.getOrNull(1)?.let(::File))
-        "base" -> base(File(data, "vocadito"))
+        "tune" -> againstSynkopa(File(data, "vocadito"), args[1])
+        "songs" -> songs(File(args[1]), args.getOrNull(2)?.let { listOf(it == "room") } ?: listOf(false, true), args.getOrNull(3)?.toInt() ?: 1)
+        "alone" -> alone(args.drop(1))
+        "cost" -> cost(File(args[1]))
+        "voices" -> voices(File(data, "vocadito"))
+        "intune" -> inTune(File(data, "vocadito"))
         "hear" -> inspect(File(args[1]))
         "sources" -> Sources(data).dump()
         else -> println("usage: bench notes|guitar|sources|hear FILE   (datasets in ${data.path})")

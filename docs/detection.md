@@ -9,9 +9,10 @@
 | Chords or a riff | How often two or more keys sound together |
 | Tempo | The tapped one, if any: the first tick is found in the recording, which gives the bar lines. Otherwise the beat length on which most note starts agree, 66–170 BPM |
 | Metronome in the recording | Every tick is the same to the sample. How it comes back through speaker, case and room is learned in the count-in, and later wherever the singer rests, and subtracted (`Bleed` in `Metronome.kt`). The gain of each beat follows a moving phone |
-| Base note | Hummed: 0.8 s of one pitch, within a semitone from end to end |
-| Key, with a base note | The better of the major and the minor key on that note |
-| Key | Krumhansl–Kessler profiles |
+| Key of a voice alone, before recording | As for a recorded voice below: from the pitches as sung (`KeyEar`, `Key.fits`). Steady pitch tells a voice alone from music |
+| Key of a song | Peaks of the spectrum summed by pitch class, with and without their overtones held back, against the Albrecht–Shanahan profiles; the strongest bass note weighs in (`KeyFinder.kt`) |
+| Tuning | Synkopa's Pitch Correct, ported step by step (`Tune.kt`) |
+| Key of what an instrument played | Krumhansl–Kessler profiles |
 
 ## Measured
 
@@ -48,6 +49,9 @@ python scripts/guitarset_labels.py $SKETCH_DATA
 bench/build/install/bench/bin/bench notes      # --sweep searches for parameters
 bench/build/install/bench/bin/bench guitar
 bench/build/install/bench/bin/bench offkey     # tunes sung out of tune
+bench/build/install/bench/bin/bench songs DIR   # NAME.wav and NAME.key, as "A minor"
+bench/build/install/bench/bin/bench voices     # keys of voices alone
+bench/build/install/bench/bin/bench intune     # what tuning does
 bench/build/install/bench/bin/bench hear a.wav # everything the app makes of one recording
 bench/build/install/bench/bin/bench sources && python scripts/train_source.py $SKETCH_DATA
 ```
@@ -68,6 +72,43 @@ With a louder first beat of the bar, −23 dB was left instead of −31 dB: the 
 
 This is a simulation. Real speakers and real phones have not been measured.
 
-## Humming the base note
+## Finding the key
 
-`bench base`: of 59 notes held for 0.8 s or longer in Vocadito, 52 were taken as the right note, none as a wrong one, and for 7 the app would have gone on listening. Of 145 moments with a change from one note to the next, none was taken for a base note.
+`bench songs DIR file|room 2`: 84 pieces of electronic music (GiantSteps+, one key each) and 90 strummed guitar recordings (GuitarSet), as the file and as heard from another speaker in a simulated room. "Right notes" also counts the relative key, C major for A minor. The app says it is sure from 20 seconds on, when the best key is far enough ahead. That threshold was chosen on the same recordings, so expect a little less elsewhere. One second of listening costs 25 to 42 ms on a desktop processor, after three minutes as at the start.
+
+| | After | Right key | Right notes | Right key among the three | Sure | Right notes when sure |
+| --- | --- | --- | --- | --- | --- | --- |
+| Electronic, the file | 10 s | 46 % | 60 % | 87 % | 1 % | |
+| | 30 s | 60 % | 68 % | 94 % | 46 % | 79 % |
+| | 60 s | 67 % | 75 % | 98 % | 44 % | 89 % |
+| Electronic, in a room | 30 s | 48 % | 60 % | 81 % | 37 % | 77 % |
+| | 60 s | 57 % | 67 % | 88 % | 44 % | 86 % |
+| Guitar, the file | 30 s | 69 % | 70 % | 87 % | 50 % | 82 % |
+| | 60 s | 71 % | 72 % | 86 % | 50 % | 87 % |
+| Guitar, in a room | 30 s | 67 % | 72 % | 82 % | 48 % | 86 % |
+| | 60 s | 71 % | 77 % | 86 % | 49 % | 91 % |
+
+`bench voices`: 40 takes of Vocadito, the voice alone, against the key that holds most of the notes the annotators wrote down. A short tune often fits several keys, so this counts the notes of the key, not minor or major.
+
+| After | Right notes | Among the three |
+| --- | --- | --- |
+| 5 s | 58 % | 75 % |
+| 12 s | 61 % | 84 % |
+| 20 s (19 takes) | 68 % | 95 % |
+
+So a song is the better way to find a key than a hum, and the two other suggestions are worth a look. Where the app would say it is sure about a hum, it had the right notes in 25 of 29 moments; it rarely does.
+
+## Tuning the voice
+
+`bench tune`: against Synkopa's own Pitch Correct on the same recordings, the port differs by −96 to −98 dB in the middle; two low voices differ more, where two estimates of the pitch are equally good, but in pitch by no more than a cent. A project sent to Synkopa and rendered there sounds as in the app: −53 dB difference, by way of a 16-bit file.
+
+`bench intune`: Vocadito, each take moved off the piano's pitch by up to 0.4 semitones. The share of notes within 25 cents of where they belong, by the annotators' notes:
+
+| | Middle take | Worst tenth |
+| --- | --- | --- |
+| As sung | 42 % | 24 % |
+| Natural | 57 % | 44 % |
+| Strong | 65 % | 48 % |
+| Robot | 70 % | 54 % |
+
+Tuning goes to the nearest note of the key. A note sung more than half a step off lands on its neighbour, in the app as in any other tuner.

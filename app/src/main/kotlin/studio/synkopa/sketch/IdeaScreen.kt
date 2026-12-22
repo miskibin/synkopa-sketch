@@ -41,8 +41,6 @@ import studio.synkopa.sketch.core.*
 import kotlin.math.abs
 
 fun bpmText(bpm: Double) = if (abs(bpm - Math.round(bpm)) < .05) "${Math.round(bpm)}" else "%.1f".format(java.util.Locale.ROOT, bpm)
-/** Synkopa ships only the piano; the others it downloads when asked to. */
-private fun kit(s: Sound) = when (s) { Sound.GUITAR -> "guitar" to 211; Sound.VIOLIN -> "violin" to 135; else -> null }?.let { (n, mb) -> ". In Synkopa, download the $n once ($mb MB)" } ?: ""
 fun pitchName(key: Int) = PITCH_NAMES[Math.floorMod(key, 12)] + (key / 12 - 1)
 
 private enum class Sheet { KEY, SOURCE, SEND, RENAME, DELETE }
@@ -83,7 +81,10 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
                     Press("+", { give(tempo.to(now, Math.floor(now.bpm) + 1)) }, Modifier.width(72.dp), size = 22, describe = "Faster", repeat = true)
                 }
             }
-            if (found) Sounds(idea.sound) { change(idea.copy(sound = it)) }
+            if (found) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Sounds(idea.sound) { change(idea.copy(sound = it)) }
+                if (take.source.voice && take.key != null) Choice(Tuning.entries, idea.tuning, { it.label }) { change(idea.copy(tuning = it, sound = Sound.ORIGINAL)) }
+            }
             if (idea.takes.size > 1) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label("Take", size = 14, color = C.dim)
                 Row(Modifier.horizontalScrollRow(), Arrangement.spacedBy(8.dp)) {
@@ -108,18 +109,15 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
             val pick = { k: Key -> close(); change(idea.withTake(take.tuned(true, k.name))) }
             val first = take.keys.ifEmpty { listOfNotNull(take.key) }.mapNotNull(Key::parse)
             if (first.isNotEmpty()) { Label("Suggested", size = 14, color = C.dim); KeyRow(first, take.key, true, pick) }
-            if (take.tunable) { Label("Notes", Modifier.padding(top = 8.dp), 14, color = C.dim); Choice(listOf(true, false), take.inKey, { if (it) "Pulled to the key" else "As sung" }) { change(idea.withTake(take.tuned(it))) } }
+            if (take.tunable) { Label("Notes", Modifier.padding(top = 8.dp), 14, color = C.dim); Choice(listOf(true, false), take.inKey, { if (it) "Pulled to the key" else "Nearest note" }) { change(idea.withTake(take.tuned(it))) } }
             if (take.notes.isNotEmpty()) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Label(if (take.octave == 0) "Octave as recorded" else "Played ${abs(take.octave)} octave${if (abs(take.octave) > 1) "s" else ""} ${if (take.octave > 0) "up" else "down"}", Modifier.weight(1f))
                 Press("−", { change(idea.withTake(take.copy(octave = take.octave - 1))) }, Modifier.width(56.dp), C.raised, enabled = take.octave > -2, size = 20, describe = "Octave down")
                 Press("+", { change(idea.withTake(take.copy(octave = take.octave + 1))) }, Modifier.width(56.dp), C.raised, enabled = take.octave < 3, size = 20, describe = "Octave up")
             }
-            for (minor in listOf(false, true)) {
-                Label(if (minor) "All minor keys" else "All major keys", Modifier.padding(top = 8.dp), 14, color = C.dim)
-                (0..11).chunked(6).forEach { row -> KeyRow(row.map { Key(it, minor) }, take.key, false, pick) }
-            }
+            AllKeys(take.key, pick)
         }
-        Sheet.SEND -> Pick("Send", close) { Send.entries.forEach { s -> if (found || s != Send.MIDI) Option(s.label, s.about + if (s == Send.PROJECT) kit(idea.sound) else "", false) { close(); send(s) } } }
+        Sheet.SEND -> Pick("Send", close) { Send.entries.forEach { s -> if ((found || s != Send.MIDI) && (idea.tunes || s != Send.VOCAL)) Option(s.label, s.about, false) { close(); send(s) } } }
         Sheet.RENAME -> {
             var name by remember { mutableStateOf(idea.name) }
             AlertDialog(close, { TextButton({ close(); if (name.isNotBlank()) change(idea.copy(name = name.trim())) }) { Label("Save", weight = 600, color = C.yellow) } }, dismissButton = { TextButton(close) { Label("Cancel") } },
@@ -149,21 +147,27 @@ private class Retimed {
 }
 
 @Composable
-private fun KeyRow(keys: List<Key>, on: String?, full: Boolean, pick: (Key) -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+internal fun KeyRow(keys: List<Key>, on: String?, full: Boolean, pick: (Key) -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     keys.forEach { k ->
         val at = k.name == on
         Press(if (full) k.name else PITCH_NAMES[k.root] + if (k.minor) "m" else "", { pick(k) }, Modifier.weight(1f), if (at) C.yellow else C.raised, if (at) C.ink else C.text, on = at, weight = 600, describe = k.name)
     }
 }
 
-/** What plays the loop: the recording, or one of three instruments. Pictures only; their names are for screen readers. */
+/** Every key, to pick one by its name. */
+@Composable
+internal fun AllKeys(on: String?, pick: (Key) -> Unit) { for (minor in listOf(false, true)) {
+    Label(if (minor) "All minor keys" else "All major keys", Modifier.padding(top = 8.dp), 14, color = C.dim)
+    (0..11).chunked(6).forEach { row -> KeyRow(row.map { Key(it, minor) }, on, false, pick) }
+} }
+
+/** What plays the loop: the voice itself, or a piano. Pictures only; their names are for screen readers. */
 @Composable
 private fun Sounds(on: Sound, pick: (Sound) -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.panel).padding(5.dp), Arrangement.spacedBy(5.dp)) {
     Sound.entries.forEach { s ->
         Box(Modifier.weight(1f).height(84.dp).clip(RoundedCornerShape(14.dp)).background(if (s == on) C.lit else C.panel).then(if (s == on) Modifier.border(2.dp, C.yellow, RoundedCornerShape(14.dp)) else Modifier)
-            .clickable(role = Role.RadioButton) { pick(s) }.semantics { selected = s == on; contentDescription = if (s == Sound.ORIGINAL) "Play the recording" else "Play it on ${s.label.lowercase()}" }.padding(8.dp), Alignment.Center) {
-            val art = when (s) { Sound.ORIGINAL -> null; Sound.PIANO -> R.drawable.piano; Sound.GUITAR -> R.drawable.guitar; Sound.VIOLIN -> R.drawable.violin }
-            if (art == null) Glyph(Icons.mic, if (s == on) C.text else C.soft, 34.dp) else Image(painterResource(art), null, Modifier.fillMaxSize(), alpha = if (s == on) 1f else .8f)
+            .clickable(role = Role.RadioButton) { pick(s) }.semantics { selected = s == on; contentDescription = if (s == Sound.ORIGINAL) "Play the recording" else "Play it on piano" }.padding(8.dp), Alignment.Center) {
+            if (s == Sound.ORIGINAL) Glyph(Icons.mic, if (s == on) C.text else C.soft, 34.dp) else Image(painterResource(R.drawable.piano), null, Modifier.fillMaxSize(), alpha = if (s == on) 1f else .8f)
         }
     }
 }
@@ -180,7 +184,7 @@ private fun ChordGrid(chords: List<Chord>, on: Chord, pick: (Chord) -> Unit) = C
 }
 
 @Composable
-private fun Pick(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.panel) {
+internal fun Pick(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.panel) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp), Arrangement.spacedBy(8.dp)) { Label(title, Modifier.padding(bottom = 4.dp), 20, 600); content() }
 }
 

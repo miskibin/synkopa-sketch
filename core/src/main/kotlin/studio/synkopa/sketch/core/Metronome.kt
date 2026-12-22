@@ -210,17 +210,3 @@ class Bleed(private val m: Metronome) {
         const val CAP = 20000.0
     }
 }
-
-/** One note hummed for a moment, to choose the base note with. */
-object BaseNote {
-    /** So much humming it takes. */
-    const val SECONDS = 0.8
-
-    /** The note [audio] holds from its beginning to its end, 0 = C; null while it moves, or is not a note. */
-    fun of(audio: Audio): Int? {
-        val all = PitchTracker().track(audio).midi; val sung = all.filter { !it.isNaN() }
-        if (audio.seconds < SECONDS * 0.95 || sung.size < all.size * 0.8) return null
-        val s = sung.sorted(); if (s[s.size * 9 / 10] - s[s.size / 10] > 0.9) return null
-        return Math.floorMod(median(sung.toDoubleArray()).roundToInt(), 12)
-    }
-}

@@ -37,13 +37,14 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import studio.synkopa.sketch.core.Idea
+import studio.synkopa.sketch.core.Key
 import studio.synkopa.sketch.core.Metronome
 import studio.synkopa.sketch.core.PITCH_NAMES
 import studio.synkopa.sketch.core.Taps
 import kotlin.math.floor
 
 @Composable
-fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, target: Idea?, micBlocked: Boolean, down: () -> Boolean, stop: () -> Unit, openIdeas: () -> Unit, openSettings: () -> Unit, tempo: Int? = null, beats: () -> Float = { 0f }, setTempo: (Int?) -> Unit = {}, note: Int? = null, tuning: Boolean = false, tune: () -> Unit = {}, forgetNote: () -> Unit = {}) {
+fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, target: Idea?, micBlocked: Boolean, down: () -> Boolean, stop: () -> Unit, openIdeas: () -> Unit, openSettings: () -> Unit, tempo: Int? = null, beats: () -> Float = { 0f }, setTempo: (Int?) -> Unit = {}, key: Key? = null, keys: List<Key> = emptyList(), finding: Finding? = null, findKey: () -> Unit = {}, setKey: (Key?) -> Unit = {}) {
     val give = rememberUpdatedState(setTempo); val tapping = remember { Tapping(give) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         if (target == null) Spacer(Modifier.height(12.dp)) else Label("New take of ${target.name}", Modifier.padding(start = 8.dp, top = 14.dp, bottom = 14.dp), color = C.soft, lines = 1)
@@ -54,13 +55,14 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
                 Label("Come in after 4", size = 18, weight = 600, color = C.soft)
             }
             if (mic == Mic.RECORDING && beat >= 0) Trace(live, Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 110.dp, bottom = 70.dp))
-            if (mic == Mic.IDLE) BoxWithConstraints { val tight = maxHeight < 330.dp * LocalDensity.current.fontScale /* a small phone, or large text */; Column(Modifier.fillMaxSize().padding(20.dp)) {
+            if (mic == Mic.IDLE && finding != null) KeyFinding(finding, setKey, findKey)
+            else if (mic == Mic.IDLE) BoxWithConstraints { val tight = maxHeight < 330.dp * LocalDensity.current.fontScale /* a small phone, or large text */; Column(Modifier.fillMaxSize().padding(20.dp)) {
                 if (ideas.isEmpty()) {
-                    Label(if (tight) "Hum it. Play it." else "Hum it.\nPlay it.", size = if (tight) 26 else 40, weight = 600)
-                    if (!tight) Label("Voice, guitar or piano. The app finds the tempo, key and notes.", Modifier.padding(top = 10.dp).widthIn(max = 290.dp), color = C.soft)
+                    Label(if (tight) "Sing it. In tune." else "Sing it.\nIn tune.", size = if (tight) 26 else 40, weight = 600)
+                    if (!tight) Label("The app tunes your voice to the key and writes down the melody.", Modifier.padding(top = 10.dp).widthIn(max = 290.dp), color = C.soft)
                 }
                 TapTempo(tempo, tight, tapping, { setTempo(null) }, Modifier.weight(1f).fillMaxWidth())
-                Hummed(note, tuning, tune, forgetNote)
+                KeyChoice(key, keys, findKey, setKey)
                 message?.let { Label(it, Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, 15, color = C.orange) }
                 if (micBlocked) Press("Open settings", openSettings, Modifier.padding(top = 10.dp), bg = C.blueDeep, fg = C.blueSoft)
             } }
@@ -70,7 +72,7 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
                     Mic.RECORDING -> if (beat >= 0) {
                         if (tempo != null) Row(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                             for (i in 0..3) Box(Modifier.size(12.dp).clip(CircleShape).background(if (i == beat % 4) C.yellow else C.raised))
-                            Label("$tempo BPM" + if (note == null) "" else " · ${PITCH_NAMES[note]}", Modifier.padding(start = 4.dp), 15, color = C.soft)
+                            Label("$tempo BPM" + if (key == null) "" else " · ${key.name}", Modifier.padding(start = 4.dp), 15, color = C.soft)
                         }
                         Label("%d:%04.1f".format(java.util.Locale.ROOT, (live.seconds / 60).toInt(), live.seconds % 60), size = 34, weight = 500, mono = true)
                         Label(live.heard?.let { "Sounds like: ${it.lowercase()}" } ?: "Listening…", Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, 18, 600, if (live.heard == null) C.dim else C.yellow)
@@ -150,15 +152,42 @@ private fun TapTempo(tempo: Int?, tight: Boolean, tapping: Tapping, turnOff: () 
     }
 }
 
-/** The base note, chosen by humming it. */
+/** The key to sing in: heard by the phone, or picked by name. */
 @Composable
-private fun Hummed(note: Int?, tuning: Boolean, tune: () -> Unit, forget: () -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-    if (tuning) Press("Hum one note…", tune, bg = C.yellow, fg = C.ink, weight = 600, describe = "Listening for your base note. Stop")
-    else if (note == null) Press("Hum a base note", tune)
-    else {
-        Press("Base note  ${PITCH_NAMES[note]}", tune, bg = C.blueDeep, fg = C.blueSoft, weight = 600, describe = "Base note ${PITCH_NAMES[note]}. Hum another")
-        Press("", forget, describe = "No base note", icon = Icons.close)
+private fun KeyChoice(key: Key?, heard: List<Key>, find: () -> Unit, set: (Key?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+        if (key == null) { Press("Find the key", find); Press("Pick", { open = true }, describe = "Pick the key by name") }
+        else {
+            Press(key.name, { open = true }, bg = C.blueDeep, fg = C.blueSoft, weight = 600, describe = "Key: ${key.name}. Change")
+            Press("", { set(null) }, describe = "No key", icon = Icons.close)
+        }
     }
+    if (open) Pick("Key", { open = false }) {
+        val pick = { k: Key -> open = false; set(k) }
+        if (heard.isNotEmpty()) { Label("Heard", size = 14, color = C.dim); KeyRow(heard, key?.name, true, pick) }
+        Press("Find the key by listening", { open = false; find() }, Modifier.fillMaxWidth(), C.raised, icon = Icons.mic)
+        AllKeys(key?.name, pick)
+    }
+}
+
+/** Listening for the key: a guess from the first second, better the longer it plays. Tapping a key takes it. */
+@Composable
+private fun KeyFinding(f: Finding, pick: (Key) -> Unit, stop: () -> Unit) = Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val keys = f.heard.keys; val first = keys.firstOrNull()
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        Label("Hum, or play the song", Modifier.weight(1f), 16, color = C.soft)
+        Label("%d:%02d".format(java.util.Locale.ROOT, f.seconds / 60, f.seconds % 60), color = C.soft, mono = true)
+    }
+    Column(Modifier.weight(1f), Arrangement.Center, Alignment.CenterHorizontally) {
+        if (first == null) Label("Listening…", size = 28, weight = 600, color = C.dim)
+        else {
+            Press(f.heard.note?.let { PITCH_NAMES[it] } ?: first.name, { pick(first) }, Modifier.widthIn(min = 220.dp), if (f.heard.sure) C.yellow else C.raised, if (f.heard.sure) C.ink else C.text, height = 84.dp, size = 32, weight = 600, describe = "Use ${first.name}")
+            Label(if (f.heard.note != null) "One note so far. Hum a tune, or choose" else if (f.heard.sure) "Tap to use it" else "Not sure yet. Let it go on", Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 15, color = if (f.heard.sure) C.text else C.soft)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (if (f.heard.note != null) keys else keys.drop(1)).forEach { k -> Press(k.name, { pick(k) }, Modifier.weight(1f, false), describe = "Use ${k.name}") } }
+        }
+    }
+    Press("Cancel", stop, bg = C.well, fg = C.soft)
 }
 
 /** [swing] -1..1 is where the arm is. */

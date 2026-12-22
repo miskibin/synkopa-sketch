@@ -24,7 +24,7 @@ data class ChordBlock(val step: Int, val len: Int, val root: Int, val minor: Boo
 
 /** What the loop plays the notes with; [ORIGINAL] is the recording itself. */
 @Serializable
-enum class Sound(val label: String) { ORIGINAL("Original"), PIANO("Piano"), GUITAR("Guitar"), VIOLIN("Violin") }
+enum class Sound(val label: String) { ORIGINAL("Original"), PIANO("Piano") }
 
 /**
  * One recording and what was heard in it. The loop is [bars] long at [bpm] and starts [offset]
@@ -50,8 +50,8 @@ data class Take(
     val beat: Beat? = null,
     /** The keys it may be in, the likeliest first. */
     val keys: List<String> = emptyList(),
-    /** The base note chosen before recording, 0 = C: the key is one of the two on it. */
-    val root: Int? = null,
+    /** The key chosen before recording: hearing the recording again keeps to it. */
+    val set: String? = null,
 ) {
     val steps get() = bars * STEPS_PER_BAR
     val stepSeconds get() = 60 / bpm / 4
@@ -94,8 +94,10 @@ fun List<Note>.single(): List<Note> {
 }
 
 @Serializable
-data class Idea(val id: String, val name: String, val created: Long, val takes: List<Take>, val current: Int = 0, val sound: Sound = Sound.ORIGINAL) {
+data class Idea(val id: String, val name: String, val created: Long, val takes: List<Take>, val current: Int = 0, val sound: Sound = Sound.ORIGINAL, val tuning: Tuning = Tuning.NATURAL) {
     val take get() = takes[current.coerceIn(takes.indices)]
+    /** A voice, and it is to be tuned. */
+    val tunes get() = take.source.voice && take.key != null && tuning != Tuning.OFF
     fun withTake(t: Take) = copy(takes = takes.mapIndexed { i, old -> if (i == current) t else old })
 }
 

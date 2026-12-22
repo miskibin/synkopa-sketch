@@ -28,10 +28,10 @@ class Clicker {
         return true
     }
 
-    /** Plays the base note once. */
+    /** Plays the first note of the key once. */
     fun sample(note: Int) {
         val x = Metronome.sample(note)
-        thread(name = "base note") {
+        thread(name = "key note") {
             val track = runCatching { track(x.rate, x.samples.size * 4, AudioTrack.MODE_STATIC) }.getOrNull() ?: return@thread
             if (track.write(x.samples, 0, x.samples.size, AudioTrack.WRITE_BLOCKING) > 0) { runCatching { track.play() }; Thread.sleep((x.seconds * 1000).toLong() + 300) }
             track.release()

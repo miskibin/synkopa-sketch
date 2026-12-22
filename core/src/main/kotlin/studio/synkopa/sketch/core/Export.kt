@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
 object Midi {
     private const val PPQ = 480
 
-    fun write(name: String, take: Take, sound: Sound = Sound.PIANO): ByteArray {
+    fun write(name: String, take: Take): ByteArray {
         val track = ByteArrayOutputStream()
         fun meta(type: Int, vararg data: Int) { track.write(0); track.write(0xFF); track.write(type); varLen(track, data.size); data.forEach(track::write) }
         meta(0x03, *name.toByteArray().map { it.toInt() and 0xFF }.toIntArray())
@@ -33,7 +33,7 @@ object Midi {
         take.key?.let(Key::parse)?.let { meta(0x59, sharps(it) and 0xFF, if (it.minor) 1 else 0) }
         val tick = PPQ / 4
         // at the same tick a note ends before the next one starts
-        val events = Renderer.voices(take, sound).flatMap { (k, s, l, loud) -> listOf(Triple(s * tick, (loud * 127).roundToInt().coerceIn(1, 127), k), Triple((s + l) * tick, 0, k)) }
+        val events = Renderer.voices(take).flatMap { (k, s, l, loud) -> listOf(Triple(s * tick, (loud * 127).roundToInt().coerceIn(1, 127), k), Triple((s + l) * tick, 0, k)) }
             .sortedWith(compareBy({ it.first }, { it.second }))
         var now = 0
         for ((t, hit, key) in events) {
@@ -58,11 +58,11 @@ object Midi {
 object SynkopaProject {
     private val json = Json { prettyPrint = true }
 
-    fun zip(name: String, take: Take, recording: Audio, sound: Sound, out: OutputStream) {
+    fun zip(name: String, take: Take, recording: Audio, sound: Sound, out: OutputStream, tuning: Tuning = Tuning.OFF) {
         val file = fileName(name)
         ZipOutputStream(out).use { z ->
             z.putNextEntry(ZipEntry("$file/$file.synkopa"))
-            z.write(json.encodeToString(JsonObject.serializer(), project(name, take, recording, sound, "$file Audio/$file.wav")).toByteArray()); z.closeEntry()
+            z.write(json.encodeToString(JsonObject.serializer(), project(name, take, recording, sound, "$file Audio/$file.wav", tuning)).toByteArray()); z.closeEntry()
             z.putNextEntry(ZipEntry("$file/$file Audio/$file.wav")); Wav.write(recording, z); z.closeEntry()
         }
     }
@@ -70,18 +70,25 @@ object SynkopaProject {
     /** Letters, digits, spaces and dashes: safe on Windows, macOS and Linux. */
     fun fileName(name: String) = name.map { if (it.isLetterOrDigit() || it in " -_") it else '-' }.joinToString("").trim().take(60).ifEmpty { "Sketch" }
 
-    fun project(name: String, take: Take, recording: Audio, sound: Sound, path: String): JsonObject {
+    fun project(name: String, take: Take, recording: Audio, sound: Sound, path: String, tuning: Tuning = Tuning.OFF): JsonObject {
         val beat = 60 / take.bpm
         val beats = take.steps / 4.0
         val offset = take.offset / beat
         val peak = recording.samples.maxOf { abs(it) }.coerceAtLeast(1e-5f)
         val key = take.key?.let(Key::parse)
         // the recording plays when it was chosen, or when nothing else would sound
-        val voices = Renderer.voices(take, sound)
+        val voices = Renderer.voices(take)
         return buildJsonObject {
             put("version", 10); put("bpm", take.bpm)
-            put("tracks", buildJsonArray { track(1, "Recording", "#4f8ef7", sound != Sound.ORIGINAL); track(2, "Notes", "#e0a44a", sound == Sound.ORIGINAL) })
-            putJsonArray("inserts") { addJsonObject { put("id", 0); put("name", "Master"); put("color", "#d5dae2"); level(); put("width", 1.0); put("muted", false); put("solo", false); put("fx", JsonArray(emptyList())) } }
+            put("tracks", buildJsonArray { track(1, "Recording", "#4f8ef7", sound != Sound.ORIGINAL, 1); track(2, "Notes", "#e0a44a", sound == Sound.ORIGINAL, 0) })
+            putJsonArray("inserts") {
+                insert(0, "Master", "#d5dae2", emptyList())
+                // the recording as it was sung, and on it Synkopa's Pitch Correct as the app had it, to go on with
+                insert(1, "Voice", "#4f8ef7", if (tuning == Tuning.OFF || key == null) emptyList() else listOf(buildJsonObject {
+                    put("id", 30); put("type", "tune"); put("bypass", false); put("mix", 1.0)
+                    putJsonObject("params") { put("key", key.root); put("scale", if (key.minor) 2 else 1); put("retune", tuning.retune); put("vibrato", (tuning.vibrato * 100).roundToInt()) }
+                }))
+            }
             putJsonArray("patterns") {
                 addJsonObject {
                     put("id", 10); put("name", name); put("color", "#e0a44a"); put("len", beats); put("minLen", beats)
@@ -98,9 +105,8 @@ object SynkopaProject {
             putJsonObject("loop") { put("a", 0.0); put("b", beats) }
             putJsonArray("channels") {
                 addJsonObject {
-                    val plays = if (sound == Sound.ORIGINAL) Sound.PIANO else sound
-                    put("id", 12); put("name", plays.label); put("color", "#e0a44a"); level(); put("mute", false); put("solo", false); put("root", 60)
-                    Instruments().channel(plays).forEach { (k, v) -> put(k, v) }
+                    put("id", 12); put("name", Sound.PIANO.label); put("color", "#e0a44a"); level(); put("mute", false); put("solo", false); put("root", 60)
+                    Piano().channel().forEach { (k, v) -> put(k, v) }
                 }
             }
             put("key", key?.root); put("scale", if (key?.minor == true) 2 else 1); put("nextId", 100)
@@ -108,8 +114,11 @@ object SynkopaProject {
     }
 
     private fun JsonObjectBuilder.level(vol: Double = 0.7937) { put("vol", vol); put("pan", 0.0) }
-    private fun kotlinx.serialization.json.JsonArrayBuilder.track(id: Int, name: String, color: String, muted: Boolean) = addJsonObject {
-        put("id", id); put("name", name); put("color", color); put("muted", muted); put("solo", false); put("arm", false); put("vol", 0.7937); put("h", 56.0); put("insert", 0)
+    private fun kotlinx.serialization.json.JsonArrayBuilder.insert(id: Int, name: String, color: String, fx: List<JsonObject>) = addJsonObject {
+        put("id", id); put("name", name); put("color", color); level(); put("width", 1.0); put("muted", false); put("solo", false); put("fx", JsonArray(fx))
+    }
+    private fun kotlinx.serialization.json.JsonArrayBuilder.track(id: Int, name: String, color: String, muted: Boolean, insert: Int) = addJsonObject {
+        put("id", id); put("name", name); put("color", color); put("muted", muted); put("solo", false); put("arm", false); put("vol", 0.7937); put("h", 56.0); put("insert", insert)
     }
     private fun kotlinx.serialization.json.JsonArrayBuilder.source(id: Int, name: String, path: String, dur: Double, rate: Int, peak: Float) = addJsonObject {
         put("id", id); put("name", name); put("color", "#4f8ef7"); put("path", path); put("dur", dur); put("sr", rate); put("ch", 1); put("peakDb", peak)

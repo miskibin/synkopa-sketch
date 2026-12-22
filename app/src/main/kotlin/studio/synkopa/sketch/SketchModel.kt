@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -28,6 +29,8 @@ sealed interface Screen {
     data object Ideas : Screen
 }
 
+data class Finding(val seconds: Int = 0, val heard: KeyEar.Heard = KeyEar.Heard())
+
 enum class Mic { IDLE, RECORDING, LISTENING }
 
 data class UiState(
@@ -40,10 +43,12 @@ data class UiState(
     val message: String? = null,
     /** Tapped by the user: recordings are made to a metronome. */
     val tempo: Int? = null,
-    /** The base note to sing to, 0 = C. */
-    val note: Int? = null,
-    /** Listening for a hummed base note. */
-    val tuning: Boolean = false,
+    /** What is sung next is in this key; null leaves it to the app. */
+    val key: Key? = null,
+    /** The keys the phone heard, the likeliest first. */
+    val keys: List<Key> = emptyList(),
+    /** Listening for the key. */
+    val finding: Finding? = null,
 ) {
     fun idea(id: String?) = ideas.find { it.id == id }
 }
@@ -54,10 +59,11 @@ data class Live(val seconds: Double = 0.0, val trace: List<Float> = emptyList(),
 }
 
 enum class Send(val label: String, val about: String) {
+    VOCAL("Tuned vocal", "WAV, all of it, tuned as you hear it"),
+    RECORDING("Recording", "WAV, all of it, as it was sung"),
     MIDI("MIDI file", "The notes, for any DAW"),
-    PROJECT("Synkopa project", "Zip: the recording and the notes, lined up. Unzip it and open the .synkopa file"),
+    PROJECT("Synkopa project", "Zip: the recording with its tuning, and the notes. Unzip it and open the .synkopa file"),
     LOOP("Audio loop", "WAV, as it plays now"),
-    RECORDING("Recording", "WAV, all of it"),
 }
 
 class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = true) : AndroidViewModel(app) {
@@ -86,7 +92,7 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
     }
 
     fun go(screen: Screen) {
-        stopTuning()
+        stopFinding()
         val from = state.value.screen
         state.update { it.copy(screen = screen, message = null) }
         when (screen) {
@@ -101,7 +107,7 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
         when (val s = state.value.screen) {
             is Screen.FixNotes -> go(Screen.Open(s.id))
             is Screen.Open, Screen.Ideas -> go(Screen.Capture())
-            is Screen.Capture -> { if (state.value.mic == Mic.RECORDING) finish() else go(Screen.Open(s.forIdea ?: return false)) }
+            is Screen.Capture -> { if (state.value.finding != null) stopFinding() else if (state.value.mic == Mic.RECORDING) finish() else go(Screen.Open(s.forIdea ?: return false)) }
         }
         return true
     }
@@ -112,29 +118,44 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
 
     /** Turns the metronome on at [bpm], or off. */
     fun tempo(bpm: Int?) = state.update { it.copy(tempo = bpm, message = null) }
-    /** Listens for one hummed note, takes it for the base note and plays it back. The count-in plays it, and the key is built on it. */
-    fun tune() {
-        if (state.value.mic != Mic.IDLE || state.value.tuning) return stopTuning()
+    /** Listens for the key of a hum or a song, for as long as it takes; a second call gives up. The count-in plays its first note. */
+    fun findKey() {
+        if (state.value.finding != null) return stopFinding()
+        if (state.value.mic != Mic.IDLE) return
         if (!recorder.start()) return say("The microphone is busy or switched off. Close other apps that record and try again.")
-        state.update { it.copy(tuning = true, message = null) }
-        tuneJob = viewModelScope.launch {
-            var note: Int? = null
-            while (note == null && recorder.seconds < 8 && !recorder.ended) { delay(100); note = withContext(Dispatchers.Default) { BaseNote.of(recorder.recent(BaseNote.SECONDS).first) } }
-            withContext(Dispatchers.IO) { recorder.stop() }
-            state.update { it.copy(tuning = false, note = note ?: it.note, message = if (note == null) "No steady note heard. Hum one note for about a second." else null) }
-            note?.let(clicker::sample)
+        state.update { it.copy(finding = Finding(), message = null) }
+        findJob = viewModelScope.launch(hearing) {
+            val ear = KeyEar(Recorder.RATE); var done = 0
+            while (isActive && !recorder.ended) {
+                delay(250)
+                val (x, from) = recorder.recent(recorder.seconds - done.toDouble() / Recorder.RATE + 0.1)
+                if (from + x.samples.size > done) { ear.add(x.samples.copyOfRange((done - from).coerceAtLeast(0), x.samples.size)); done = from + x.samples.size }
+                ensureActive()
+                state.update { s -> if (s.finding == null) s else s.copy(finding = Finding(done / Recorder.RATE, ear.heard)) }
+            }
+            // three minutes are enough for anything
+            if (recorder.ended) withContext(Dispatchers.Main) { takeKey() }
         }
     }
-    private var tuneJob: Job? = null
-    private fun stopTuning() { if (!state.value.tuning) return; tuneJob?.cancel(); recorder.stop(); state.update { it.copy(tuning = false) } }
-    fun forgetNote() { stopTuning(); state.update { it.copy(note = null) } }
+    private var findJob: Job? = null
+    private fun stopFinding() { if (state.value.finding == null) return; findJob?.cancel(); recorder.stop(); state.update { it.copy(finding = null) } }
+    /** Stops listening with what was heard best. */
+    private fun takeKey() { val key = state.value.finding?.heard?.keys?.firstOrNull(); if (key != null) key(key) else { stopFinding(); say("No key was heard. Hold the phone closer to the music, or hum louder.") } }
+    /** Chooses the key and plays its first note, or leaves it to the app. */
+    fun key(key: Key?) {
+        val heard = state.value.finding?.heard?.keys; stopFinding()
+        state.update { it.copy(key = key, keys = heard ?: it.keys, message = null) }
+        key?.let { clicker.sample(it.root) }
+    }
     fun beats() = clicker.beats().toFloat()
 
     fun record() {
         if (state.value.mic != Mic.IDLE) return
-        stopPlaying(); stopTuning()
+        stopPlaying()
+        // singing before it was sure: a wrong key would spoil the tuning, the take itself tells more
+        state.value.finding?.heard?.let { heard -> stopFinding(); state.update { it.copy(key = if (heard.sure) heard.keys.first() else it.key, keys = heard.keys) } }
         if (!recorder.start()) return say("The microphone is busy or switched off. Close other apps that record and try again.")
-        val tempo = state.value.tempo; val metronome = tempo?.let { Metronome(it, state.value.note) }
+        val tempo = state.value.tempo; val metronome = tempo?.let { Metronome(it, state.value.key?.root) }
         if (metronome != null && !clicker.start(metronome)) { recorder.stop(); return say("The metronome could not play. Turn it off, or try again.") }
         liveState.value = Live()
         state.update { it.copy(mic = Mic.RECORDING, message = null) }
@@ -173,29 +194,30 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
         val target = (state.value.screen as? Screen.Capture)?.forIdea
         state.update { it.copy(mic = Mic.LISTENING) }
         viewModelScope.launch {
-            val tempo = state.value.tempo; val note = state.value.note; val early = tempo != null && clicker.beats() < 0
+            val tempo = state.value.tempo; val key = state.value.key; val early = tempo != null && clicker.beats() < 0
             val downbeat = clicker.downbeat()?.let { (it - recorder.began()) / 1e9 }
             clicker.stop()
             val whole = withContext(Dispatchers.IO) { recorder.stop() }
             // stopped while still being counted in: a change of mind
             if (early) { state.update { it.copy(mic = Mic.IDLE) }; return@launch }
-            val (audio, beat) = if (tempo == null || downbeat == null) whole to null else withContext(Dispatchers.Default) { Metronome.cut(whole, Metronome(tempo, note), tempo, downbeat) }
+            val (audio, beat) = if (tempo == null || downbeat == null) whole to null else withContext(Dispatchers.Default) { Metronome.cut(whole, Metronome(tempo, key?.root), tempo, downbeat) }
             val quiet = audio.samples.none { abs(it) > 0.003f }
             if (audio.seconds < 0.5 || quiet) {
                 state.update { it.copy(mic = Mic.IDLE, message = if (quiet && audio.seconds >= 0.5) "Nothing came through the microphone. Check that it is not covered or muted." else "That was too short. Hold the button while you hum, or tap it to start and again to stop.") }
                 return@launch
             }
-            keep(audio, target, beat, note)
+            keep(audio, target, beat, key)
         }
     }
 
-    private suspend fun keep(audio: Audio, target: String?, beat: Beat?, root: Int?) {
+    private suspend fun keep(audio: Audio, target: String?, beat: Beat?, key: Key?) {
         val old = state.value.idea(target)
         val id = old?.id ?: java.util.UUID.randomUUID().toString()
         val file = "take-${(old?.takes?.size ?: 0) + 1}.wav"
         try {
             withContext(Dispatchers.IO) { store.saveAudio(id, file, audio) }
-            val take = hear(audio, file, null, beat, root)
+            val take = hear(audio, file, null, beat, key)
+            if (take.source.voice && take.notes.isNotEmpty()) withContext(Dispatchers.Default) { synchronized(this@SketchModel) { val at = store.audio(id, file); tuner = at to Tuner(Wav.read(at)) } }
             val idea = old?.copy(takes = old.takes + take, current = old.takes.size) ?: Idea(id, name(take), System.currentTimeMillis(), listOf(take))
             put(idea)
             state.update { it.copy(mic = Mic.IDLE) }
@@ -207,9 +229,9 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
     }
 
     /** The take, or, when nothing could be made out, the bare recording: it is never thrown away. */
-    private suspend fun hear(audio: Audio, file: String, source: Source?, beat: Beat?, root: Int?): Take = withContext(hearing) {
-        try { listener.hear(audio, file, source, beat, root) } catch (_: Listener.Silence) {
-            Take(file, audio.seconds, source ?: Source.LOW, if (source == null) 0.0 else 1.0, beat?.bpm ?: 120.0, beat?.at ?: 0.0, ceil(audio.seconds * (beat?.bpm ?: 120.0) / 240).toInt().coerceAtLeast(1), beat = beat, root = root)
+    private suspend fun hear(audio: Audio, file: String, source: Source?, beat: Beat?, key: Key?): Take = withContext(hearing) {
+        try { listener.hear(audio, file, source, beat, key) } catch (_: Listener.Silence) {
+            Take(file, audio.seconds, source ?: Source.LOW, if (source == null) 0.0 else 1.0, beat?.bpm ?: 120.0, beat?.at ?: 0.0, ceil(audio.seconds * (beat?.bpm ?: 120.0) / 240).toInt().coerceAtLeast(1), beat = beat, set = key?.name)
         }
     }
 
@@ -237,7 +259,7 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
             try {
                 val old = idea.take
                 val audio = withContext(Dispatchers.IO) { Wav.read(store.audio(idea.id, old.file)) }
-                val take = hear(audio, old.file, source, old.beat, old.root)
+                val take = hear(audio, old.file, source, old.beat, old.set?.let(Key::parse))
                 change(idea.withTake(take))
                 if (take.notes.isEmpty() && take.chords.isEmpty()) say(NOTHING)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { say("Could not read the recording: ${e.message}") }
@@ -265,7 +287,18 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
     }
 
     private suspend fun loop(idea: Idea, sound: Sound) = withContext(Dispatchers.Default) {
-        renderer.loop(idea.take, if (sound == Sound.ORIGINAL) Wav.read(store.audio(idea.id, idea.take.file)) else null, sound, Player.RATE)
+        renderer.loop(idea.take, if (sound == Sound.ORIGINAL) voice(idea) else null, sound, Player.RATE)
+    }
+
+    private var tuner: Pair<File, Tuner>? = null
+    private var tuned: Triple<Tuner, Pair<Key, Tuning>, Audio>? = null
+    /** The recording, a voice tuned to its key. Finding its pitch takes longest, so that is kept, and so is the last result. */
+    @Synchronized private fun voice(idea: Idea): Audio {
+        val take = idea.take; val file = store.audio(idea.id, take.file); val key = take.key?.let(Key::parse)
+        if (!idea.tunes || key == null) return Wav.read(file)
+        val t = tuner?.takeIf { it.first == file }?.second ?: Tuner(Wav.read(file)).also { tuner = file to it }
+        val how = key to idea.tuning
+        return tuned?.takeIf { it.first === t && it.second == how }?.third ?: t.tune(key, idea.tuning).also { tuned = Triple(t, how, it) }
     }
 
     fun play() { starting = false; player.play(); state.update { it.copy(playing = true) } }
@@ -273,7 +306,7 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
     fun position() = player.position()
 
     /** Leaving the app: a recording is finished and kept, playback stops. */
-    fun leave() { stopTuning(); if (state.value.mic == Mic.RECORDING) finish(); stopPlaying() }
+    fun leave() { stopFinding(); if (state.value.mic == Mic.RECORDING) finish(); stopPlaying() }
 
     // sending
 
@@ -285,10 +318,11 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
                     val dir = File(app.cacheDir, "send").apply { deleteRecursively(); mkdirs() }
                     val name = SynkopaProject.fileName(idea.name); val take = idea.take
                     val recording = { Wav.read(store.audio(idea.id, take.file)) }
-                    val file = File(dir, name + when (what) { Send.MIDI -> ".mid"; Send.PROJECT -> ".zip"; Send.LOOP -> " loop.wav"; Send.RECORDING -> ".wav" })
+                    val file = File(dir, name + when (what) { Send.VOCAL -> " tuned.wav"; Send.MIDI -> ".mid"; Send.PROJECT -> ".zip"; Send.LOOP -> " loop.wav"; Send.RECORDING -> ".wav" })
                     when (what) {
-                        Send.MIDI -> file.writeBytes(Midi.write(idea.name, take, idea.sound))
-                        Send.PROJECT -> SynkopaProject.zip(idea.name, take, recording(), idea.sound, file.outputStream())
+                        Send.MIDI -> file.writeBytes(Midi.write(idea.name, take))
+                        Send.PROJECT -> SynkopaProject.zip(idea.name, take, recording(), idea.sound, file.outputStream(), if (idea.tunes) idea.tuning else Tuning.OFF)
+                        Send.VOCAL -> { val a = voice(idea); file.outputStream().buffered().use { Wav.write(a, it) } }
                         Send.LOOP -> { val a = loop(idea, idea.sound); file.outputStream().buffered().use { Wav.write(a, it) } }
                         Send.RECORDING -> store.audio(idea.id, take.file).copyTo(file)
                     }
@@ -300,7 +334,7 @@ class SketchModel @JvmOverloads constructor(app: Application, warmUp: Boolean = 
         }
     }
 
-    override fun onCleared() { if (state.value.mic == Mic.RECORDING || state.value.tuning) recorder.stop(); clicker.stop(); player.stop() }
+    override fun onCleared() { if (state.value.mic == Mic.RECORDING || state.value.finding != null) recorder.stop(); clicker.stop(); player.stop() }
 
     companion object {
         /** Below this the app says it is not sure what it heard. */

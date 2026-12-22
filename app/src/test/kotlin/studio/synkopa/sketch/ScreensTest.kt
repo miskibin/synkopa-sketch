@@ -72,22 +72,32 @@ class ScreensTest {
         rule.onNodeWithText("Turn off").performClick(); wait(50); assertNull(tempo)
     }
 
-    @Test fun baseNoteIsHummed() {
-        var note by mutableStateOf<Int?>(null); var tuning by mutableStateOf(false)
-        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, note = note, tuning = tuning, tune = { tuning = !tuning }, forgetNote = { note = null }) }
-        rule.onNodeWithText("Hum a base note").performClick(); rule.onNodeWithText("Hum one note…").assertExists(); shot("humming")
-        rule.runOnIdle { tuning = false; note = 9 }; rule.onNodeWithText("Base note  A").assertExists(); shot("note")
-        rule.onNodeWithContentDescription("No base note").performClick(); rule.onNodeWithText("Hum a base note").assertExists()
+    @Test fun theKeyIsHeardOrPicked() {
+        var key by mutableStateOf<Key?>(null); var finding by mutableStateOf<Finding?>(null)
+        val keys = listOf(Key(0, true), Key(3, false), Key(7, true)); fun hear(s: Int, sure: Boolean, k: List<Key> = keys, note: Int? = null) = rule.runOnIdle { finding = Finding(s, KeyEar.Heard(k, sure, note)) }
+        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, key = key, keys = if (key == null) emptyList() else keys, finding = finding, findKey = { finding = if (finding == null) Finding() else null }, setKey = { key = it; finding = null }) }
+        rule.onNodeWithText("Find the key").performClick(); rule.onNodeWithText("Listening…").assertExists(); shot("finding")
+        hear(2, false, listOf(Key(9, true), Key(9, false)), 9); rule.onNodeWithText("One note so far. Hum a tune, or choose").assertExists(); shot("finding-note")
+        hear(8, false); rule.onNodeWithText("Not sure yet. Let it go on").assertExists(); hear(31, true); rule.onNodeWithText("Tap to use it").assertExists(); shot("found")
+        rule.onNodeWithContentDescription("Use C minor").performClick(); assertEquals(Key(0, true), key); rule.onNodeWithText("C minor").assertExists(); shot("with-key")
+        // minor or major, or anything else, is two taps away
+        rule.onNodeWithContentDescription("Key: C minor. Change").performClick(); shot("pick-key"); rule.onNodeWithContentDescription("C major").performScrollTo().performClick(); assertEquals(Key(0, false), key)
+        rule.onNodeWithContentDescription("No key").performClick(); assertNull(key)
+        rule.onNodeWithText("Find the key").performClick(); rule.onNodeWithText("Cancel").performClick(); assertNull(finding); assertNull(key)
+    }
+    @Test @Config(qualifiers = "w320dp-h568dp-320dpi", fontScale = 1.3f) fun smallPhoneFindsTheKey() {
+        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, finding = Finding(125, KeyEar.Heard(listOf(Key(6, true), Key(9, false), Key(1, true)), true))) }; shot("small-found")
+        rule.onNodeWithText("Cancel").assertIsDisplayed(); rule.onNodeWithContentDescription("Use C# minor").assertIsDisplayed()
     }
 
     @Test fun metronomeCountsInThenShowsTheBeat() {
         var beat by mutableStateOf(-2f)
         rule.mainClock.autoAdvance = false
-        show { CaptureScreen(Mic.RECORDING, Live(2.4, List(24) { 60f }, .1f), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, { beat }, note = 9) }
+        show { CaptureScreen(Mic.RECORDING, Live(2.4, List(24) { 60f }, .1f), null, listOf(hum), null, false, { true }, {}, {}, {}, 96, { beat }, key = Key(9, true)) }
         rule.mainClock.advanceTimeBy(100)
         rule.onNodeWithText("3").assertExists(); rule.onNodeWithText("Listening…").assertDoesNotExist(); shot("countin")
         beat = 5.2f; rule.mainClock.advanceTimeBy(100)
-        rule.onNodeWithText("Listening…").assertExists(); rule.onNodeWithText("96 BPM · A").assertExists(); shot("beat")
+        rule.onNodeWithText("Listening…").assertExists(); rule.onNodeWithText("96 BPM · A minor").assertExists(); shot("beat")
     }
 
     @Test fun shutterHoldsAndTaps() {
@@ -117,11 +127,23 @@ class ScreensTest {
         val root = java.nio.file.Files.createTempDirectory("ideas").toFile(); val store = Store(root)
         store.save(hum.copy(sound = Sound.PIANO)); val f = java.io.File(root, "${hum.id}/idea.json"); f.writeText(f.readText().replace("\"PIANO\"", "\"BASS\""))
         assertEquals(listOf(hum.copy(sound = Sound.ORIGINAL)), store.all())
+        // ideas of 0.6 knew a violin and a base note, and nothing of tuning
+        f.writeText(f.readText().replace("\"BASS\"", "\"VIOLIN\"").replace(Regex(",\\s*\"tuning\":\\s*\"NATURAL\""), "").replace("\"file\"", "\"root\": 9, \"file\"")); assertFalse("tuning" in f.readText()); assertTrue("root" in f.readText())
+        assertEquals(listOf(hum.copy(sound = Sound.ORIGINAL)), store.all())
     }
 
-    @Test fun sendingSaysWhichInstrumentSynkopaMustDownload() {
-        show { Open(hum.copy(sound = Sound.VIOLIN)) {} }
-        rule.onNodeWithText("Send").performClick(); rule.onNodeWithText("download the violin once (135 MB)", substring = true).assertExists()
+    @Test fun howFirmlyAVoiceIsTuned() {
+        var last = hum.copy(sound = Sound.PIANO); show { Open(last) { last = it } }
+        assertEquals(Tuning.NATURAL, last.tuning)
+        // choosing it lets the voice be heard
+        rule.onNodeWithText("Robot").performScrollTo().performClick(); assertEquals(Tuning.ROBOT to Sound.ORIGINAL, last.tuning to last.sound); shot("tuning")
+        rule.onNodeWithText("Send").performClick(); rule.onNodeWithText("Tuned vocal").assertExists()
+    }
+    @Test fun onlyAVoiceIsTuned() {
+        show { Open(guitar) }; rule.onNodeWithText("Robot").assertDoesNotExist(); rule.onNodeWithText("Send").performClick(); rule.onNodeWithText("Tuned vocal").assertDoesNotExist()
+    }
+    @Test fun asSungHasNoTunedVocalToSend() {
+        show { Open(hum.copy(tuning = Tuning.OFF)) }; rule.onNodeWithText("Send").performClick(); rule.onNodeWithText("Tuned vocal").assertDoesNotExist(); rule.onNodeWithText("Recording").assertExists()
     }
 
     @Test fun keyPullsTheNotes() {
@@ -131,7 +153,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("F# major").performClick()
         assertEquals("F# major", last.take.key); assertTrue(last.take.notes.all { Math.floorMod(it.key, 12) in Key(6, false).scale })
         rule.onNodeWithContentDescription("Key: F# major. Change").performClick()
-        rule.onNodeWithText("As sung").performScrollTo().performClick(); assertEquals(tune, last.take.notes.map { it.key })
+        rule.onNodeWithText("Nearest note").performScrollTo().performClick(); assertEquals(tune, last.take.notes.map { it.key })
         rule.onNodeWithContentDescription("Octave down").performScrollTo().performClick(); assertEquals(0, last.take.octave)
     }
 
@@ -176,14 +198,28 @@ class ScreensTest {
 
     @Test fun aQuickChangeDoesNotKeepTheLoopFromPlaying() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
-        Store(File(app.filesDir, "ideas")).save(hum.copy(sound = Sound.VIOLIN))
+        Store(File(app.filesDir, "ideas")).save(hum.copy(sound = Sound.PIANO))
         val m = SketchModel(app, warmUp = false); val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
         fun until(ms: Long = 20_000, ok: () -> Boolean): Boolean { val end = System.nanoTime() + ms * 1_000_000; while (System.nanoTime() < end) { looper.idle(); if (ok()) return true; Thread.sleep(5) }; return false }
         assertTrue(until { m.ui.value.ideas.isNotEmpty() })
-        m.go(Screen.Open("a")); m.change(m.ui.value.ideas[0].copy(sound = Sound.PIANO))
+        m.go(Screen.Open("a")); m.change(m.ui.value.ideas[0].copy(name = "Changed"))
         assertTrue(until { m.ui.value.playing })
         // stopped, it stays stopped when something is changed
-        m.stopPlaying(); m.change(m.ui.value.ideas[0].copy(sound = Sound.GUITAR)); assertFalse(until(1500) { m.ui.value.playing })
+        m.stopPlaying(); m.change(m.ui.value.ideas[0].copy(name = "Again")); assertFalse(until(1500) { m.ui.value.playing })
+    }
+
+    @Test fun theVoiceIsHeardAndSentTuned() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication(); val rate = 44100; var phase = 0.0
+        // one long A, 40 cents flat
+        val flat = Audio(FloatArray(rate * 10) { phase += 2 * Math.PI * 220 * Math.pow(2.0, -.4 / 12) / rate; (.2 * (sin(phase) + .5 * sin(2 * phase))).toFloat() }, rate)
+        val s = Store(File(app.filesDir, "ideas")); s.save(hum.copy(tuning = Tuning.STRONG)); s.saveAudio("a", "take-1.wav", flat)
+        val m = SketchModel(app, warmUp = false); val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun until(ok: () -> Boolean): Boolean { val end = System.nanoTime() + 20_000_000_000; while (System.nanoTime() < end) { looper.idle(); if (ok()) return true; Thread.sleep(5) }; return false }
+        assertTrue(until { m.ui.value.ideas.isNotEmpty() })
+        fun sent(what: Send): Audio { var there = false; m.send(m.ui.value.ideas[0], what) { there = true }; assertTrue(until { there }); return Wav.read(File(app.cacheDir, "send").walk().filter { it.extension == "wav" }.maxBy { it.lastModified() }) }
+        fun pitch(a: Audio) = PitchTracker().track(a).midi.filter { !it.isNaN() }.sorted().let { it[it.size / 2] }
+        val tuned = sent(Send.VOCAL); assertEquals(flat.seconds, tuned.seconds, .001); assertEquals(57.0, pitch(tuned), .06)
+        assertEquals(56.6, pitch(sent(Send.RECORDING)), .06)
     }
 
     @Test fun cannotUseTheInternet() {

@@ -1,8 +1,6 @@
 """Turns the notes rendered by this folder's program into core/src/main/resources/sounds.
 
     cargo run -- grand-piano <kit folder> out/piano 5 24:96:3 0.65,0.8,0.95
-    cargo run -- jazz-guitar <kit folder> out/guitar 4.5 40:85:3 0.65,0.9
-    cargo run -- solo-violin <kit folder> out/violin 6 55:97:2 0.85 Arco
     cargo run -- room - out/room
     python pack.py out
 
@@ -14,7 +12,7 @@ from scipy.interpolate import CubicSpline
 
 src = pathlib.Path(sys.argv[1]); dst = pathlib.Path(__file__).parents[2] / "core/src/main/resources/sounds"
 dst.mkdir(parents=True, exist_ok=True)
-RATES = {"piano": 96, "guitar": 80, "violin": 80}
+RATES = {"piano": 96}
 
 def cents(kit, x, sr, key):
     """How far a note is from its key, by its median pitch: a bowed note swings, a plucked one is over soon."""

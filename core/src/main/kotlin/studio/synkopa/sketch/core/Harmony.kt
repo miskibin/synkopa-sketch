@@ -166,7 +166,10 @@ data class Key(val root: Int, val minor: Boolean) {
          * pitches as sung, not as rounded: rounding first would turn each miss into a wrong note.
          * Returns the keys, the likeliest first, and how many semitones the voice sits above each.
          */
-        fun sung(notes: List<HeardNote>): List<Pair<Key, Double>> {
+        fun sung(notes: List<HeardNote>): List<Pair<Key, Double>> = fits(notes).map { it.first to it.second }
+
+        /** As [sung], with how well each fits: a difference of these is the logarithm of how much likelier one is. */
+        fun fits(notes: List<HeardNote>): List<Triple<Key, Double, Double>> {
             if (notes.isEmpty()) return emptyList()
             val all = ArrayList<Triple<Key, Double, Double>>()
             for (minor in listOf(false, true)) {
@@ -185,7 +188,7 @@ data class Key(val root: Int, val minor: Boolean) {
                     Triple(Key(root, minor), off, fit)
                 }.maxBy { it.third }
             }
-            return all.sortedByDescending { it.third }.map { it.first to it.second }
+            return all.sortedByDescending { it.third }
         }
 
         private val MAJOR = doubleArrayOf(6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)

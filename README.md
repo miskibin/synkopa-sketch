@@ -1,22 +1,21 @@
 # Synkopa Sketch
 
-An Android app that catches musical ideas. Hum, sing or play into the phone; the app hears whether it was a voice, a guitar or a piano, finds the tempo, key and notes or chords, and plays it back as a loop. Send it on as MIDI, audio, or a project for [Synkopa](https://github.com/miskibin/synkopa).
+An Android app for the voice. Find the key by humming or by playing it a song, sing, and hear yourself in tune at once. Send the tuned vocal on as audio, the melody as MIDI, or both as a project for [Synkopa](https://github.com/miskibin/synkopa).
 
 Everything runs on the phone. The app has no network permission.
 
-<img src="docs/screens.png" width="800" alt="Recording, a found tune, found chords and fixing notes">
+<img src="docs/screens.png" width="800" alt="The first screen, a found key, a tuned take and choosing a key">
 
 ## What works
 
+- Finds the key, and whether it is minor or major, from a hum or a whole song played to the phone, up to 3 minutes. It shows its best guess all along, says when it is sure, and gives two more to choose from. A key can also be picked by name
 - Hold the button to record, or tap to start and tap to stop (up to 3 minutes)
-- Finds the notes of a voice or a riff, and the chords of strummed guitar or piano (major and minor)
-- Loops the recording itself, or the notes on Synkopa's grand piano, guitar or solo violin
-- Tap a tempo on the metronome first, if you like, for as long as you like: it starts 3 seconds after the last tap, counts you in, and is taken out of the recording again, so headphones are not needed
-- Hum a base note, if you like: the count-in plays it softly for you to find, and the key is built on it. Once you sing, the metronome only ticks
-- Pulls a voice to the key it is closest to and suggests two more; the notes can also stay as sung, or move by octaves
+- Tunes the voice to the key with Synkopa's Pitch Correct: as sung, natural, strong or robot. Key and strength can be changed afterwards; the recording itself is never touched
+- Writes down the melody, and plays it on Synkopa's grand piano if you want to check it. The chords of a strummed guitar or a piano too (major and minor)
+- Tap a tempo on the metronome first, if you like: it starts 3 seconds after the last tap, counts you in with the first note of the key, and is taken out of the recording again, so headphones are not needed
 - Corrections: what was recorded, tempo, single chords, single notes. What the app is unsure about is marked
 - Several takes of one idea; a list of ideas with search
-- Sends MIDI, WAV, or a zip with a Synkopa project in which the recording and the notes line up
+- Sends the tuned vocal, the recording, MIDI, or a zip with a Synkopa project: the recording as it was sung with Pitch Correct on it, to go on with, and the notes lined up
 
 How well the detection does, and on what it was measured: [docs/detection.md](docs/detection.md).
 
@@ -32,7 +31,7 @@ Needs JDK 17 or newer and the Android SDK (platform 37.2).
 
 | Module | What is in it |
 | --- | --- |
-| `core` | Plain Kotlin: pitch, notes, chords, tempo, key, sampler, MIDI and project files. No Android |
+| `core` | Plain Kotlin: key, pitch, tuning, notes, chords, tempo, piano, MIDI and project files. No Android |
 | `app` | The Android app (Jetpack Compose) |
 | `bench` | Scores `core` on public datasets |
 

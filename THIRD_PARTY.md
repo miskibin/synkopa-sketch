@@ -5,9 +5,7 @@ In the app:
 | What | From | Licence |
 | --- | --- | --- |
 | `sounds/piano` | [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
-| `sounds/guitar` | Höfner Club from [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars) by Karoryfer Samples | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `sounds/violin` | Solo violin from [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) by Versilian Studios | CC0 1.0 |
-| `drawable-nodpi`: piano, guitar, violin | Synkopa's own pictures | |
+| `drawable-nodpi`: piano | Synkopa's own picture | |
 | `sounds/room.wav` | Synkopa's own reverb | |
 | Concentus | [Java port](https://github.com/jaredmdobson/concentus) of the Opus codec | [BSD 3-clause](licenses/Opus-BSD.txt) |
 | `models/nmp.onnx` | [Basic Pitch](https://github.com/spotify/basic-pitch), Copyright 2022 Spotify AB | [Apache 2.0](licenses/Apache-2.0.txt) |
@@ -25,3 +23,4 @@ Used to train `core/src/main/resources/source.json` and to measure; none of the 
 | [FSD50K](https://zenodo.org/records/4060432) (Fonseca et al.): 1857 clips, only those under CC0 or CC BY. Authors in [docs/fsd50k-clips.csv](docs/fsd50k-clips.csv) | CC0 / CC BY per clip |
 | [GuitarSet](https://zenodo.org/records/3371780) (Xi et al.) | CC BY 4.0 |
 | [Vocadito](https://zenodo.org/records/5578807) (Bittner et al.) | CC BY 4.0 |
+| [GiantSteps+](https://zenodo.org/records/4153506), only to measure | CC BY-SA 4.0 |

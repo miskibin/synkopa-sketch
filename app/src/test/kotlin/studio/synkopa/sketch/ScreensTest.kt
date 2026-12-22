@@ -52,17 +52,24 @@ class ScreensTest {
         rule.onNodeWithText("Sounds like: low voice").assertExists()
     }
 
-    @Test fun tappingATempoTurnsTheMetronomeOn() {
-        var tempo by mutableStateOf<Int?>(null)
-        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { true }, {}, {}, {}, tempo) { tempo = it } }
-        rule.onNodeWithText("Turn off").assertDoesNotExist()
+    @Test fun metronomeStartsOnceTheTappingHasStopped() {
+        var tempo by mutableStateOf<Int?>(null); val order = ArrayList<String>()
+        rule.mainClock.autoAdvance = false
+        show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { order += "record at $tempo"; true }, {}, {}, {}, tempo) { tempo = it } }
         val pad = rule.onNodeWithContentDescription("Tap tempo", substring = true)
-        var last = rule.mainClock.currentTime
-        fun tap() = pad.performTouchInput { down(center); advanceEventTime(80); up() }.also { rule.mainClock.advanceTimeBy(600 - (rule.mainClock.currentTime - last)); last = rule.mainClock.currentTime }
-        tap(); tap(); rule.runOnIdle { assertEquals(null, tempo) }; rule.onNodeWithText("Keep tapping").assertExists()
-        tap(); tap(); rule.runOnIdle { assertEquals(100.0, tempo!!.toDouble(), 3.0) } // the test clock moves in frames
-        rule.onNodeWithText("$tempo BPM").assertExists(); shot("tempo")
-        rule.onNodeWithText("Turn off").performClick(); rule.runOnIdle { assertEquals(null, tempo) }
+        fun wait(ms: Long) = rule.mainClock.advanceTimeBy(ms)
+        fun tap(gap: Long) { pad.performTouchInput { down(center); advanceEventTime(80); up() }; wait(gap - 80) }
+        fun bpm() = pad.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription][0].filter { it.isDigit() }.toIntOrNull()
+        tap(600); tap(600); assertNull(bpm()); rule.onNodeWithText("Keep tapping", useUnmergedTree = true).assertExists()
+        // it can be tapped on, and shows the tempo it hears, but nothing is switched on
+        repeat(8) { tap(600) }; assertEquals(100.0, bpm()!!.toDouble(), 4.0); shot("tapping")
+        repeat(5) { tap(450) }; assertEquals(133.0, bpm()!!.toDouble(), 8.0); assertNull(tempo); rule.onNodeWithText("Turn off").assertDoesNotExist()
+        val heard = bpm(); wait(2300); assertNull(tempo); wait(500); assertEquals(heard, tempo); wait(100); shot("tempo")
+        // too few taps change nothing; recording does not wait for the bar to run out
+        tap(600); wait(3200); assertEquals(heard, tempo)
+        repeat(5) { tap(750) }; val next = bpm()!!; assertEquals(80.0, next.toDouble(), 4.0); assertEquals(heard, tempo)
+        rule.onNodeWithContentDescription("Record").performTouchInput { down(center); advanceEventTime(80); up() }; wait(50); assertEquals(listOf("record at $next"), order)
+        rule.onNodeWithText("Turn off").performClick(); wait(50); assertNull(tempo)
     }
 
     @Test fun metronomeCountsInThenShowsTheBeat() {

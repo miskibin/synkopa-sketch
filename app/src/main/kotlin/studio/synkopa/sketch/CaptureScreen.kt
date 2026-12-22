@@ -43,6 +43,7 @@ import kotlin.math.floor
 
 @Composable
 fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, target: Idea?, micBlocked: Boolean, down: () -> Boolean, stop: () -> Unit, openIdeas: () -> Unit, openSettings: () -> Unit, tempo: Int? = null, beats: () -> Float = { 0f }, setTempo: (Int?) -> Unit = {}) {
+    val give = rememberUpdatedState(setTempo); val tapping = remember { Tapping(give) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(Icons.logo, C.yellow, 28.dp)
@@ -58,7 +59,7 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
             if (mic == Mic.IDLE) BoxWithConstraints { val tight = maxHeight < 330.dp * LocalDensity.current.fontScale /* a small phone, or large text */; Column(Modifier.fillMaxSize().padding(20.dp)) {
                 Label(if (tight) "Hum it. Play it." else "Hum it.\nPlay it.", size = if (tight) 26 else 40, weight = 600)
                 if (ideas.isEmpty()) Label("Voice, guitar or piano. The app finds the tempo, key and notes.", Modifier.padding(top = 10.dp).widthIn(max = 290.dp), color = C.soft)
-                TapTempo(tempo, tight, setTempo, Modifier.weight(1f).fillMaxWidth())
+                TapTempo(tempo, tight, tapping, { setTempo(null) }, Modifier.weight(1f).fillMaxWidth())
                 message?.let { Label(it, Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, 15, color = C.orange) }
                 if (micBlocked) Press("Open settings", openSettings, Modifier.padding(top = 10.dp), bg = C.blueDeep, fg = C.blueSoft)
             } }
@@ -82,40 +83,68 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
             if (mic == Mic.RECORDING) Label(if (live.seconds > Recorder.MAX_SECONDS - 20) "Stops at ${Recorder.MAX_SECONDS / 60} minutes" else "Let go, or tap again, to stop", Modifier.align(Alignment.BottomStart).padding(20.dp), 15, color = C.soft)
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 20.dp, horizontal = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Column(Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).clickable(mic == Mic.IDLE, role = Role.Button, onClick = openIdeas).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).clickable(mic == Mic.IDLE, role = Role.Button, onClick = { tapping.settle(); openIdeas() }).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(64.dp, 48.dp).clip(RoundedCornerShape(10.dp)).background(C.panel).padding(8.dp)) { ideas.firstOrNull()?.let { MiniLoop(it.take, Modifier.fillMaxSize()) } }
                 Label(if (ideas.isEmpty()) "Ideas" else "Ideas · ${ideas.size}", Modifier.padding(top = 5.dp), 13, 500, C.soft, lines = 1)
             }
-            Shutter(mic, down, stop)
+            Shutter(mic, { tapping.settle(); down() }, stop)
             Spacer(Modifier.width(80.dp))
         }
     }
 }
 
-/** A metronome to tap on. In time, three taps set the tempo and turn it on. Left alone, nothing changes. */
+/** Tapping in progress: the tempo changes with every tap and is taken [Taps.DONE] after the last, or when recording starts. */
+private class Tapping(private val take: State<(Int?) -> Unit>) {
+    private val taps = Taps()
+    /** When the last tap was; the metronome swings on from it. */
+    var last by mutableLongStateOf(0L); private set
+    var side by mutableStateOf(false); private set
+    var on by mutableStateOf(false); private set
+    var bpm by mutableStateOf<Int?>(null); private set
+
+    fun tap(at: Long) { taps.tap(at)?.let { bpm = it }; last = at; side = !side; on = true }
+    fun settle() { if (on) { bpm?.let(take.value); bpm = null; on = false } }
+}
+
+/** A metronome to tap on for as long as you like. It starts once the tapping has stopped. Left alone, nothing changes. */
 @Composable
-private fun TapTempo(tempo: Int?, tight: Boolean, set: (Int?) -> Unit, modifier: Modifier) {
-    val taps = remember { Taps() }; var count by remember { mutableIntStateOf(0) }; var last by remember { mutableLongStateOf(0L) }
-    val give by rememberUpdatedState(set)
-    fun tap(at: Long) { val bpm = taps.tap(at); count = taps.count; last = at; bpm?.let(give) }
-    LaunchedEffect(count) { if (count in 1..2) { kotlinx.coroutines.delay(Taps.PAUSE); count = 0 } }
-    val tapping = count in 1..2
+private fun TapTempo(tempo: Int?, tight: Boolean, tapping: Tapping, turnOff: () -> Unit, modifier: Modifier) {
+    val left = remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(tapping.last) {
+        if (!tapping.on) return@LaunchedEffect
+        val start = withFrameNanos { left.floatValue = 1f; it }
+        while (left.floatValue > 0) withFrameNanos { left.floatValue = (1 - (it - start) / 1e6f / Taps.DONE).coerceAtLeast(0f) }
+        tapping.settle()
+    }
+    val on = tempo != null && !tapping.on
     // it swings on in the tapped tempo, unless the phone is set to show no animations
     val still = remember { !android.animation.ValueAnimator.areAnimatorsEnabled() }
-    val phase by produceState(0f, tempo, last, still) { value = 0f; if (tempo != null && !still) while (true) withInfiniteAnimationFrameNanos { value = ((android.os.SystemClock.uptimeMillis() - last) * tempo / 60_000.0 % 2).toFloat() } }
+    val phase by produceState(0f, tempo, on, still) { value = 0f; if (on && !still) while (true) withInfiniteAnimationFrameNanos { value = ((android.os.SystemClock.uptimeMillis() - tapping.last) * tempo!! / 60_000.0 % 2).toFloat() } }
+    val shown = if (tapping.on) tapping.bpm else tempo
     Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) {
-        Column(Modifier.weight(1f, false).clip(RoundedCornerShape(24.dp)).pointerInput(Unit) { awaitEachGesture { val d = awaitFirstDown(); tap(d.uptimeMillis); waitForUpOrCancellation() } }
-            .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = if (tempo == null) "Tap tempo" else "Tap tempo, now $tempo BPM"; onClick { tap(android.os.SystemClock.uptimeMillis()); true } }
+        Column(Modifier.weight(1f, false).clip(RoundedCornerShape(24.dp)).pointerInput(tapping) { awaitEachGesture { val d = awaitFirstDown(); tapping.tap(d.uptimeMillis); waitForUpOrCancellation() } }
+            .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = if (shown == null) "Tap tempo" else "Tap tempo, now $shown BPM"; onClick { tapping.tap(android.os.SystemClock.uptimeMillis()); true } }
             .padding(horizontal = 28.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Canvas(Modifier.weight(1f, false).heightIn(max = 170.dp).aspectRatio(.8f)) {
-                val side = if (count % 2 == 1) 1f else -1f
-                metronome(if (tapping) side else if (tempo == null) .55f else (if (count % 2 == 1) 1 else -1) * kotlin.math.cos(phase * Math.PI).toFloat(), if (tempo != null || tapping) C.yellow else C.dim)
+                val side = if (tapping.side) 1f else -1f
+                metronome(if (tapping.on) side else if (tempo == null) .55f else side * kotlin.math.cos(phase * Math.PI).toFloat(), if (shown != null || tapping.on) C.yellow else C.dim)
             }
-            Label(if (tapping) "Keep tapping" else if (tempo != null) "$tempo BPM" else "Tap a tempo", Modifier.padding(top = 10.dp), if (tempo != null && !tapping) 26 else 18, 600, if (tempo != null || tapping) C.text else C.soft, lines = 1)
+            Box(Modifier.padding(top = 10.dp).heightIn(min = 34.dp), Alignment.Center) {
+                Label(if (shown != null) "$shown BPM" else if (tapping.on) "Keep tapping" else "Tap a tempo", size = if (shown != null) 26 else 18, weight = 600, color = if (shown != null || tapping.on) C.text else C.soft, lines = 1)
+            }
         }
-        if (tempo != null) {
-            if (!tight) Label("Counts to 4, then you come in", size = 15, color = C.soft)
-            Press("Turn off", { count = 0; set(null) }, Modifier.padding(top = 10.dp), bg = C.raised, describe = "Turn the metronome off")
+        // always there, so that the metronome does not move under the finger
+        Column(Modifier.heightIn(min = if (tight) 58.dp else 84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (tapping.on) {
+                Canvas(Modifier.padding(top = 8.dp, bottom = 10.dp).size(170.dp, 6.dp).semantics { contentDescription = "Time left to tap" }) {
+                    drawLine(C.raised, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), size.height, StrokeCap.Round)
+                    if (left.floatValue > 0) drawLine(C.yellow, Offset(0f, size.height / 2), Offset(size.width * left.floatValue, size.height / 2), size.height, StrokeCap.Round)
+                }
+                if (tapping.bpm != null) Label("Stop tapping to start the metronome", size = 15, color = C.soft, align = androidx.compose.ui.text.style.TextAlign.Center, lines = if (tight) 1 else 2)
+            } else if (tempo != null) {
+                if (!tight) Label("Counts to 4, then you come in", size = 15, color = C.soft)
+                Press("Turn off", turnOff, Modifier.padding(top = 10.dp), bg = C.raised, describe = "Turn the metronome off")
+            }
         }
     }
 }

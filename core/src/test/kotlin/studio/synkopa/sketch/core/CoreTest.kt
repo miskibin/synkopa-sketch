@@ -67,6 +67,8 @@ class CoreTest {
         // one stumble does not move it, a pause starts over
         assertEquals(100.0, t.tap(3650)!!.toDouble(), 1.0); assertEquals(100.0, t.tap(4001)!!.toDouble(), 1.0)
         assertNull(t.tap(9000)); assertNull(t.tap(9400)); assertEquals(150, t.tap(9800))
+        // tapping on in another tempo is followed at once
+        t.tap(10200); t.tap(10600); t.tap(11100); assertEquals(120, t.tap(11600)); assertEquals(120, t.tap(12100))
     }
 
     /** A bar of count-in, then the hum [late] seconds behind the ticks, which reach the microphone at [level], [lag] seconds after they should. */

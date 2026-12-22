@@ -11,7 +11,7 @@ Everything runs on the phone. The app has no network permission.
 - Hold the button to record, or tap to start and tap to stop (up to 3 minutes)
 - Finds the notes of a voice or a riff, and the chords of strummed guitar or piano (major and minor)
 - Loops the recording itself, or the notes on Synkopa's grand piano, guitar or solo violin
-- Tap a tempo on the metronome first, if you like: it counts you in, and its ticks are cut out of the recording
+- Tap a tempo on the metronome first, if you like, for as long as you like: it starts 3 seconds after the last tap, counts you in, and its ticks are cut out of the recording
 - Pulls a voice to the key it is closest to and suggests two more; the notes can also stay as sung, or move by octaves
 - Corrections: what was recorded, tempo, single chords, single notes. What the app is unsure about is marked
 - Several takes of one idea; a list of ideas with search

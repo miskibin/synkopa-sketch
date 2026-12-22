@@ -10,8 +10,8 @@ android {
         applicationId = "studio.synkopa.sketch"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
         // -Pabi=arm64-v8a makes a smaller APK for one kind of phone
         ndk { abiFilters += (providers.gradleProperty("abi").orNull ?: "arm64-v8a,armeabi-v7a,x86_64").split(',') }
     }

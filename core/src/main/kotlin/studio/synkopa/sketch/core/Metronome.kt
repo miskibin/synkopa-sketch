@@ -24,6 +24,12 @@ class Taps {
         if (times.isNotEmpty() && at - times.last() !in 1..PAUSE) times.clear()
         times += at
         if (times.size > 9) times.removeAt(0)
+        // two gaps that agree with each other but not with those before: the tapping moved to another tempo
+        if (times.size > 4) {
+            val gaps = times.zipWithNext { a, b -> (b - a).toDouble() }; val before = median(gaps.dropLast(2).toDoubleArray())
+            val (a, b) = gaps.takeLast(2)
+            if (abs(a - b) < before * 0.08 && abs(a - before) > before * 0.1 && abs(b - before) > before * 0.1) times.subList(0, times.size - 3).clear()
+        }
         if (times.size < 3) return null
         // one late tap moves the middle of the gaps little; their average settles the rest
         val gaps = times.zipWithNext { a, b -> (b - a).toDouble() }; val middle = median(gaps.toDoubleArray())
@@ -31,7 +37,11 @@ class Taps {
         return (60000 / (if (even.isEmpty()) middle else even.average())).roundToInt().coerceIn(Take.MIN_BPM.toInt(), Take.MAX_BPM.toInt())
     }
 
-    companion object { const val PAUSE = 1600L }
+    companion object {
+        const val PAUSE = 1600L
+        /** So long after the last tap the tempo is taken. */
+        const val DONE = 3000L
+    }
 }
 
 /**

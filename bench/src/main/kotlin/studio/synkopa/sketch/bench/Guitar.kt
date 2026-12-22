@@ -60,7 +60,7 @@ class Guitar(private val data: File) {
                 fun near(r: Double, x: Double) = abs(r / x - 1) < 0.04
                 println("  tempo %-8s: right %.2f, right or half/double %.2f".format(what, tempo.count { near(it, 1.0) } / tempo.size.toDouble(), tempo.count { r -> listOf(1.0, 2.0, 0.5).any { near(r, it) } } / tempo.size.toDouble()))
             }
-            val keys = c.map { t -> Key.ofChords(ChordFinder(p).find(t.keys)) to t.key }
+            val keys = c.map { t -> Key.ofChords(ChordFinder(p).find(t.keys)).firstOrNull() to t.key }
             println("  key: right %.2f, same notes %.2f".format(keys.count { it.first == it.second } / keys.size.toDouble(), keys.count { it.first?.scale == it.second.scale } / keys.size.toDouble()))
         }
     }

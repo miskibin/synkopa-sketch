@@ -1,5 +1,6 @@
 package studio.synkopa.sketch
 
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,12 +16,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,20 +49,23 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
             target?.let { Label("New take of ${it.name}", Modifier.padding(start = 14.dp), color = C.soft, lines = 1) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.well).then(if (mic == Mic.RECORDING) Modifier.border(2.dp, C.red, RoundedCornerShape(18.dp)) else Modifier)) {
-            if (mic == Mic.RECORDING) Trace(live, Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 110.dp, bottom = 70.dp))
+            val beat = if (mic != Mic.RECORDING || tempo == null) 0 else { var b by remember { mutableIntStateOf(-Metronome.COUNT_IN) }; LaunchedEffect(Unit) { while (true) withFrameNanos { b = floor(beats()).toInt() } }; b }
+            if (mic == Mic.RECORDING && beat < 0) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Label("${beat + Metronome.COUNT_IN + 1}", size = 160, weight = 600, color = C.yellow)
+                Label("Come in after 4", size = 18, weight = 600, color = C.soft)
+            }
+            if (mic == Mic.RECORDING && beat >= 0) Trace(live, Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 110.dp, bottom = 70.dp))
+            if (mic == Mic.IDLE) BoxWithConstraints { val tight = maxHeight < 330.dp * LocalDensity.current.fontScale /* a small phone, or large text */; Column(Modifier.fillMaxSize().padding(20.dp)) {
+                Label(if (tight) "Hum it. Play it." else "Hum it.\nPlay it.", size = if (tight) 26 else 40, weight = 600)
+                if (ideas.isEmpty()) Label("Voice, guitar or piano. The app finds the tempo, key and notes.", Modifier.padding(top = 10.dp).widthIn(max = 290.dp), color = C.soft)
+                TapTempo(tempo, tight, setTempo, Modifier.weight(1f).fillMaxWidth())
+                message?.let { Label(it, Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, 15, color = C.orange) }
+                if (micBlocked) Press("Open settings", openSettings, Modifier.padding(top = 10.dp), bg = C.blueDeep, fg = C.blueSoft)
+            } }
             Column(Modifier.padding(20.dp)) {
                 when (mic) {
-                    Mic.IDLE -> {
-                        Label("Hum it.\nPlay it.", size = 46, weight = 600)
-                        Label("Voice, guitar or piano. The app hears which one it is, then finds the tempo, key and notes.", Modifier.padding(top = 12.dp).widthIn(max = 290.dp), color = C.soft)
-                    }
-                    Mic.RECORDING -> {
-                        val beat = if (tempo == null) 0 else { var b by remember { mutableIntStateOf(-Metronome.COUNT_IN) }; LaunchedEffect(Unit) { while (true) withFrameNanos { b = floor(beats()).toInt() } }; b }
-                        if (beat < 0) {
-                            Label("${beat + Metronome.COUNT_IN + 1}", size = 120, weight = 600, color = C.yellow)
-                            Label("Come in after 4", size = 18, weight = 600, color = C.soft)
-                            return@Column
-                        }
+                    Mic.IDLE -> Unit
+                    Mic.RECORDING -> if (beat >= 0) {
                         if (tempo != null) Row(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                             for (i in 0..3) Box(Modifier.size(12.dp).clip(CircleShape).background(if (i == beat % 4) C.yellow else C.raised))
                             Label("$tempo BPM", Modifier.padding(start = 4.dp), 15, color = C.soft)
@@ -69,15 +79,7 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
                     }
                 }
             }
-            Column(Modifier.align(Alignment.BottomStart).padding(20.dp), Arrangement.spacedBy(10.dp)) {
-                if (mic == Mic.RECORDING) Label(if (live.seconds > Recorder.MAX_SECONDS - 20) "Stops at ${Recorder.MAX_SECONDS / 60} minutes" else "Let go, or tap again, to stop", size = 15, color = C.soft)
-                else message?.let { Label(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 15, color = C.orange) }
-                if (mic == Mic.IDLE && tempo != null) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Label("Metronome on, $tempo BPM", size = 17, weight = 600); Label("It counts to 4, then you come in", size = 15, color = C.soft) }
-                    Press("Turn off", { setTempo(null) }, bg = C.raised, describe = "Turn the metronome off")
-                }
-                if (micBlocked && mic == Mic.IDLE) Press("Open settings", openSettings, bg = C.blueDeep, fg = C.blueSoft)
-            }
+            if (mic == Mic.RECORDING) Label(if (live.seconds > Recorder.MAX_SECONDS - 20) "Stops at ${Recorder.MAX_SECONDS / 60} minutes" else "Let go, or tap again, to stop", Modifier.align(Alignment.BottomStart).padding(20.dp), 15, color = C.soft)
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 20.dp, horizontal = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Column(Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).clickable(mic == Mic.IDLE, role = Role.Button, onClick = openIdeas).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -85,29 +87,50 @@ fun CaptureScreen(mic: Mic, live: Live, message: String?, ideas: List<Idea>, tar
                 Label(if (ideas.isEmpty()) "Ideas" else "Ideas · ${ideas.size}", Modifier.padding(top = 5.dp), 13, 500, C.soft, lines = 1)
             }
             Shutter(mic, down, stop)
-            TapTempo(tempo, mic == Mic.IDLE, setTempo)
+            Spacer(Modifier.width(80.dp))
         }
     }
 }
 
-/** Tapped in time, it sets the tempo and turns the metronome on. Left alone, nothing changes. */
+/** A metronome to tap on. In time, three taps set the tempo and turn it on. Left alone, nothing changes. */
 @Composable
-private fun TapTempo(tempo: Int?, enabled: Boolean, set: (Int?) -> Unit) {
-    val taps = remember { Taps() }; var count by remember { mutableIntStateOf(0) }
-    val on by rememberUpdatedState(enabled); val give by rememberUpdatedState(set)
-    fun tap(at: Long) { if (on) { val bpm = taps.tap(at); count = taps.count; bpm?.let(give) } }
+private fun TapTempo(tempo: Int?, tight: Boolean, set: (Int?) -> Unit, modifier: Modifier) {
+    val taps = remember { Taps() }; var count by remember { mutableIntStateOf(0) }; var last by remember { mutableLongStateOf(0L) }
+    val give by rememberUpdatedState(set)
+    fun tap(at: Long) { val bpm = taps.tap(at); count = taps.count; last = at; bpm?.let(give) }
     LaunchedEffect(count) { if (count in 1..2) { kotlinx.coroutines.delay(Taps.PAUSE); count = 0 } }
     val tapping = count in 1..2
-    Column(Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).pointerInput(Unit) { awaitEachGesture { val d = awaitFirstDown(); tap(d.uptimeMillis); waitForUpOrCancellation() } }
-        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = if (tempo == null) "Tap tempo" else "Tap tempo, now $tempo BPM"; onClick { tap(android.os.SystemClock.uptimeMillis()); true } }
-        .padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(64.dp, 48.dp).clip(RoundedCornerShape(10.dp)).background(if (tempo != null && !tapping) C.yellow else C.panel), Alignment.Center) {
-            if (tapping) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (i in 0..2) Box(Modifier.size(9.dp).clip(CircleShape).background(if (i < count) C.yellow else C.raised)) }
-            else if (tempo != null) Label("$tempo", size = 20, weight = 600, color = C.ink, mono = true)
-            else Glyph(Icons.metronome, C.soft, 26.dp)
+    // it swings on in the tapped tempo, unless the phone is set to show no animations
+    val still = remember { !android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val phase by produceState(0f, tempo, last, still) { value = 0f; if (tempo != null && !still) while (true) withInfiniteAnimationFrameNanos { value = ((android.os.SystemClock.uptimeMillis() - last) * tempo / 60_000.0 % 2).toFloat() } }
+    Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f, false).clip(RoundedCornerShape(24.dp)).pointerInput(Unit) { awaitEachGesture { val d = awaitFirstDown(); tap(d.uptimeMillis); waitForUpOrCancellation() } }
+            .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = if (tempo == null) "Tap tempo" else "Tap tempo, now $tempo BPM"; onClick { tap(android.os.SystemClock.uptimeMillis()); true } }
+            .padding(horizontal = 28.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.weight(1f, false).heightIn(max = 170.dp).aspectRatio(.8f)) {
+                val side = if (count % 2 == 1) 1f else -1f
+                metronome(if (tapping) side else if (tempo == null) .55f else (if (count % 2 == 1) 1 else -1) * kotlin.math.cos(phase * Math.PI).toFloat(), if (tempo != null || tapping) C.yellow else C.dim)
+            }
+            Label(if (tapping) "Keep tapping" else if (tempo != null) "$tempo BPM" else "Tap a tempo", Modifier.padding(top = 10.dp), if (tempo != null && !tapping) 26 else 18, 600, if (tempo != null || tapping) C.text else C.soft, lines = 1)
         }
-        Label(if (tapping) "Keep going" else "Tap tempo", Modifier.padding(top = 5.dp), 13, 500, C.soft, lines = 1)
+        if (tempo != null) {
+            if (!tight) Label("Counts to 4, then you come in", size = 15, color = C.soft)
+            Press("Turn off", { count = 0; set(null) }, Modifier.padding(top = 10.dp), bg = C.raised, describe = "Turn the metronome off")
+        }
     }
+}
+
+/** [swing] -1..1 is where the arm is. */
+private fun DrawScope.metronome(swing: Float, ink: Color) {
+    val w = size.width; val h = size.height; val line = w * .035f
+    val body = Path().apply { moveTo(w * .36f, h * .06f); lineTo(w * .64f, h * .06f); lineTo(w * .88f, h * .95f); lineTo(w * .12f, h * .95f); close() }
+    drawPath(body, C.panel); drawPath(body, C.lit, style = Stroke(line, join = StrokeJoin.Round))
+    drawLine(C.lit, Offset(w * .185f, h * .72f), Offset(w * .815f, h * .72f), line)
+    rotate(swing * 24, Offset(w / 2, h * .72f)) {
+        drawLine(ink, Offset(w / 2, h * .72f), Offset(w / 2, h * .1f), line * 1.3f, StrokeCap.Round)
+        drawRoundRect(ink, Offset(w * .42f, h * .27f), Size(w * .16f, h * .1f), CornerRadius(w * .03f))
+    }
+    drawCircle(ink, w * .045f, Offset(w / 2, h * .72f))
 }
 
 /** Hold it to record while held, or tap to start and tap to stop. */

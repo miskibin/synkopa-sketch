@@ -164,15 +164,15 @@ data class Key(val root: Int, val minor: Boolean) {
         /**
          * Key and tuning of a tune sung out of tune. Every key at every tuning is tried against the
          * pitches as sung, not as rounded: rounding first would turn each miss into a wrong note.
-         * Returns the key and how many semitones the voice sits above it.
+         * Returns the keys, the likeliest first, and how many semitones the voice sits above each.
          */
-        fun ofSung(notes: List<HeardNote>): Pair<Key, Double>? {
-            if (notes.isEmpty()) return null
-            var best = Key(0, false) to 0.0; var top = Double.NEGATIVE_INFINITY
+        fun sung(notes: List<HeardNote>): List<Pair<Key, Double>> {
+            if (notes.isEmpty()) return emptyList()
+            val all = ArrayList<Triple<Key, Double, Double>>()
             for (minor in listOf(false, true)) {
                 val scale = Key(0, minor).scale; val p = profile(minor)
                 val odds = DoubleArray(12) { if (it in scale) p[it] else 0.35 }.let { o -> val s = o.sum(); DoubleArray(12) { o[it] / s } }
-                for (root in 0..11) for (step in -5..5) {
+                for (root in 0..11) all += (-5..5).map { step ->
                     val off = step * 0.1
                     var fit = -0.5 * (off / 0.25).pow(2)
                     for ((i, n) in notes.withIndex()) {
@@ -182,18 +182,18 @@ data class Key(val root: Int, val minor: Boolean) {
                         // a tune rests, and above all ends, on notes that belong
                         fit += ln(sum) * min(1.5, 0.4 + (n.end - n.start) * 1.6) * if (i == notes.lastIndex) 1.5 else 1.0
                     }
-                    if (fit > top) { top = fit; best = Key(root, minor) to off }
-                }
+                    Triple(Key(root, minor), off, fit)
+                }.maxBy { it.third }
             }
-            return best
+            return all.sortedByDescending { it.third }.map { it.first to it.second }
         }
 
         private val MAJOR = doubleArrayOf(6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
         private val MINOR = doubleArrayOf(6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
 
-        /** Krumhansl–Kessler profiles against how long each pitch class sounds. */
-        fun of(weights: DoubleArray): Key? {
-            if (weights.sum() <= 0) return null
+        /** Krumhansl–Kessler profiles against how long each pitch class sounds: the keys, the likeliest first. */
+        fun of(weights: DoubleArray): List<Key> {
+            if (weights.sum() <= 0) return emptyList()
             fun fit(profile: DoubleArray, root: Int): Double {
                 val y = DoubleArray(12) { profile[(it - root + 12) % 12] }
                 val mx = weights.average(); val my = y.average()
@@ -201,7 +201,7 @@ data class Key(val root: Int, val minor: Boolean) {
                 for (i in 0..11) { a += (weights[i] - mx) * (y[i] - my); b += (weights[i] - mx).pow(2); c += (y[i] - my).pow(2) }
                 return a / sqrt(b * c).coerceAtLeast(1e-12)
             }
-            return (0..11).flatMap { listOf(Key(it, false) to fit(MAJOR, it), Key(it, true) to fit(MINOR, it)) }.maxBy { it.second }.first
+            return (0..11).flatMap { listOf(Key(it, false) to fit(MAJOR, it), Key(it, true) to fit(MINOR, it)) }.sortedByDescending { it.second }.map { it.first }
         }
 
         fun ofNotes(notes: List<HeardNote>) = of(DoubleArray(12).also { w -> notes.forEach { w[Math.floorMod(it.key, 12)] += min(1.0, it.end - it.start) } })

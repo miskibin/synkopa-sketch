@@ -25,7 +25,7 @@ import kotlin.math.sin
 class ScreensTest {
     @get:Rule val rule = createComposeRule()
     private val tune = listOf(57, 60, 64, 62, 60, 57, 55, 57, 60, 62, 64, 67, 64, 62, 60, 57)
-    private val take = Take("take-1.wav", 9.8, Source.LOW, .93, 98.0, .3, 4, "A minor", tune.mapIndexed { i, k -> Note(i * 4, 3, k, i == 5 || i == 11, k + .3) }, inKey = true, octave = 1)
+    private val take = Take("take-1.wav", 9.8, Source.LOW, .93, 98.0, .3, 4, "A minor", tune.mapIndexed { i, k -> Note(i * 4, 3, k, i == 5 || i == 11, k + .3) }, inKey = true, octave = 1, keys = listOf("A minor", "C major", "D minor"))
     private val riff = take.copy(source = Source.GUITAR, sure = .5, notes = emptyList(), chords = listOf(9 to true, 5 to false, 0 to false, 7 to false).mapIndexed { i, (r, m) -> ChordBlock(i * 16, 16, r, m, i == 2) })
     private val hum = Idea("a", "Voice 3", 0, listOf(take, take), 1)
     private val guitar = Idea("b", "Guitar 1", 0, listOf(riff), sound = Sound.PIANO)
@@ -39,6 +39,12 @@ class ScreensTest {
     }
 
     @Test fun captureIdle() { show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum, guitar), null, false, { true }, {}, {}, {}) }; shot("capture") }
+    @Test @Config(qualifiers = "w320dp-h568dp-320dpi", fontScale = 1.3f) fun smallPhoneFirstStart() {
+        show { CaptureScreen(Mic.IDLE, Live(), null, emptyList(), null, false, { true }, {}, {}, {}) }; shot("small-first"); rule.onNodeWithText("Tap a tempo", useUnmergedTree = true).assertIsDisplayed()
+    }
+    @Test @Config(qualifiers = "w320dp-h568dp-320dpi", fontScale = 1.3f) fun smallPhoneMetronomeAndMessage() {
+        show { CaptureScreen(Mic.IDLE, Live(), "Nothing was heard. Try again, closer to the phone.", listOf(hum), null, false, { true }, {}, {}, {}, 96) }; shot("small-tempo"); rule.onNodeWithText("Turn off").assertIsDisplayed()
+    }
 
     @Test fun captureRecording() {
         val trace = List(62) { if (it % 11 == 10) Float.NaN else 57f + tune[it / 11] % 7 + .3f * sin(it.toFloat()) }
@@ -49,13 +55,13 @@ class ScreensTest {
     @Test fun tappingATempoTurnsTheMetronomeOn() {
         var tempo by mutableStateOf<Int?>(null)
         show { CaptureScreen(Mic.IDLE, Live(), null, listOf(hum), null, false, { true }, {}, {}, {}, tempo) { tempo = it } }
-        rule.onNodeWithText("Metronome on", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Turn off").assertDoesNotExist()
         val pad = rule.onNodeWithContentDescription("Tap tempo", substring = true)
         var last = rule.mainClock.currentTime
         fun tap() = pad.performTouchInput { down(center); advanceEventTime(80); up() }.also { rule.mainClock.advanceTimeBy(600 - (rule.mainClock.currentTime - last)); last = rule.mainClock.currentTime }
-        tap(); tap(); rule.runOnIdle { assertEquals(null, tempo) }; rule.onNodeWithText("Keep going").assertExists()
+        tap(); tap(); rule.runOnIdle { assertEquals(null, tempo) }; rule.onNodeWithText("Keep tapping").assertExists()
         tap(); tap(); rule.runOnIdle { assertEquals(100.0, tempo!!.toDouble(), 3.0) } // the test clock moves in frames
-        rule.onNodeWithText("Metronome on, $tempo BPM").assertExists(); shot("tempo")
+        rule.onNodeWithText("$tempo BPM").assertExists(); shot("tempo")
         rule.onNodeWithText("Turn off").performClick(); rule.runOnIdle { assertEquals(null, tempo) }
     }
 
@@ -83,8 +89,12 @@ class ScreensTest {
 
     @Test fun ideaWithNotes() {
         var last = hum; show { Open(hum) { last = it } }; shot("idea")
-        rule.onNodeWithText("Piano").performScrollTo().performClick(); assertEquals(Sound.PIANO, last.sound)
+        rule.onNodeWithContentDescription("Play it on piano").performScrollTo().performClick(); assertEquals(Sound.PIANO, last.sound)
         rule.onNodeWithContentDescription("Faster").performScrollTo().performClick(); assertEquals(99.0, last.take.bpm, 0.0)
+        // held down it runs, and there and back leaves every note where it was
+        rule.onNodeWithContentDescription("Faster").performTouchInput { down(center); advanceEventTime(4000); up() }; val far = last.take.bpm; assertTrue("$far", far > 120)
+        while (last.take.bpm > 98) rule.onNodeWithContentDescription("Slower").performClick()
+        assertEquals(take.notes, last.take.notes)
         rule.onNodeWithContentDescription("Take 1").performScrollTo().performClick(); assertEquals(0, last.current)
     }
 
@@ -95,15 +105,17 @@ class ScreensTest {
     }
 
     @Test fun sendingSaysWhichInstrumentSynkopaMustDownload() {
-        show { Open(hum.copy(sound = Sound.VIOLIN_PIZZ)) {} }
+        show { Open(hum.copy(sound = Sound.VIOLIN)) {} }
         rule.onNodeWithText("Send").performClick(); rule.onNodeWithText("download the violin once (135 MB)", substring = true).assertExists()
     }
 
     @Test fun keyPullsTheNotes() {
         var last = hum; show { Open(hum) { last = it } }
         rule.onNodeWithContentDescription("Key: A minor. Change").performScrollTo().performClick(); shot("key")
+        rule.onNodeWithText("C major").performClick(); assertEquals("C major", last.take.key); rule.onNodeWithContentDescription("Key: C major. Change").performClick()
         rule.onNodeWithContentDescription("F# major").performClick()
         assertEquals("F# major", last.take.key); assertTrue(last.take.notes.all { Math.floorMod(it.key, 12) in Key(6, false).scale })
+        rule.onNodeWithContentDescription("Key: F# major. Change").performClick()
         rule.onNodeWithText("As sung").performScrollTo().performClick(); assertEquals(tune, last.take.notes.map { it.key })
         rule.onNodeWithContentDescription("Octave down").performScrollTo().performClick(); assertEquals(0, last.take.octave)
     }

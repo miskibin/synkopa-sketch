@@ -27,7 +27,7 @@ fun offKey(data: File) {
             val sung = t.second.mapIndexed { k, n -> n.copy(pitch = n.pitch + tuning + drift * k / t.second.size + miss * r.nextGaussian()) }
             fun right(found: List<Int>) = (-1..1).maxOf { s -> found.indices.count { found[it] + s == t.second[it].key } }.toDouble() / found.size
             plain += right(sung.map { (it.pitch - tuning).roundToInt() })
-            val (key, off) = Key.ofSung(sung)!!
+            val (key, off) = Key.sung(sung)[0]
             pulled += right(sung.map { key.nearest(it.pitch - off) })
             if ((-1..1).any { Key(Math.floorMod(key.root + it, 12), key.minor).scale == t.first.scale }) keys++
         }

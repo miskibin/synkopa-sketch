@@ -24,7 +24,7 @@ data class ChordBlock(val step: Int, val len: Int, val root: Int, val minor: Boo
 
 /** What the loop plays the notes with; [ORIGINAL] is the recording itself. */
 @Serializable
-enum class Sound(val label: String) { ORIGINAL("Original"), PIANO("Piano"), GUITAR("Guitar"), VIOLIN("Violin"), VIOLIN_PIZZ("Violin pizz."), CELLO_PIZZ("Cello pizz.") }
+enum class Sound(val label: String) { ORIGINAL("Original"), PIANO("Piano"), GUITAR("Guitar"), VIOLIN("Violin") }
 
 /**
  * One recording and what was heard in it. The loop is [bars] long at [bpm] and starts [offset]
@@ -48,6 +48,8 @@ data class Take(
     val octave: Int = 0,
     /** The tempo tapped before recording; hearing the recording again keeps to it. */
     val beat: Beat? = null,
+    /** The keys it may be in, the likeliest first. */
+    val keys: List<String> = emptyList(),
 ) {
     val steps get() = bars * STEPS_PER_BAR
     val stepSeconds get() = 60 / bpm / 4

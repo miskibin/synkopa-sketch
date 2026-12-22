@@ -3,7 +3,9 @@
 package studio.synkopa.sketch
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -25,10 +27,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -38,8 +42,7 @@ import kotlin.math.abs
 
 fun bpmText(bpm: Double) = if (abs(bpm - Math.round(bpm)) < .05) "${Math.round(bpm)}" else "%.1f".format(java.util.Locale.ROOT, bpm)
 /** Synkopa ships only the piano; the others it downloads when asked to. */
-private fun kit(s: Sound) = when (s) { Sound.GUITAR -> "guitar" to 211; Sound.VIOLIN, Sound.VIOLIN_PIZZ -> "violin" to 135; Sound.CELLO_PIZZ -> "cello" to 131; else -> null }?.let { (n, mb) -> ". In Synkopa, download the $n once ($mb MB)" } ?: ""
-private fun shortKey(name: String) = name.replace(" minor", "m").replace(" major", "")
+private fun kit(s: Sound) = when (s) { Sound.GUITAR -> "guitar" to 211; Sound.VIOLIN -> "violin" to 135; else -> null }?.let { (n, mb) -> ". In Synkopa, download the $n once ($mb MB)" } ?: ""
 fun pitchName(key: Int) = PITCH_NAMES[Math.floorMod(key, 12)] + (key / 12 - 1)
 
 private enum class Sheet { KEY, SOURCE, SEND, RENAME, DELETE }
@@ -50,6 +53,8 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var chord by remember(idea.id, idea.current) { mutableStateOf<Int?>(null) }
     val found = take.notes.isNotEmpty() || take.chords.isNotEmpty()
+    // every new tempo is worked out from the take as it was before the first one, so rounding does not add up
+    val tempo = remember(idea.id, idea.current) { Retimed() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Press("", back, bg = C.bg, describe = "Back", icon = Icons.back)
@@ -57,46 +62,28 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
             Press("", { sheet = Sheet.DELETE }, bg = C.bg, fg = C.soft, describe = "Delete idea", icon = Icons.bin)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(18.dp)).background(C.well).padding(12.dp)) {
+            Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp)).background(C.well).padding(12.dp)) {
                 if (take.chords.isNotEmpty()) ChordTiles(take, playing, position) { chord = it }
                 else if (found) Roll(take, -1, playing, position, Modifier.fillMaxSize().semantics { contentDescription = "The loop: ${take.notes.size} notes" })
                 else Label("No notes found", Modifier.align(Alignment.Center), color = C.dim)
                 if (busy) Box(Modifier.matchParentSize().background(C.well.copy(alpha = .8f)), Alignment.Center) { CircularProgressIndicator(Modifier.semantics { contentDescription = "Finding the notes" }, color = C.yellow) }
             }
             message?.let { Label(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 15, color = C.orange) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Label("Heard: ${take.source.label.lowercase()}", weight = 600)
-                    if (take.sure < SketchModel.SURE) Label("Not sure. Change it if it is something else", size = 14, color = C.orange)
-                }
-                Press("Change", { sheet = Sheet.SOURCE }, enabled = !busy, fg = C.blueSoft, bg = C.blueDeep)
-            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val set = { bpm: Double -> change(idea.withTake(take.atTempo(bpm))) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Label("${bpmText(take.bpm)} BPM", Modifier.weight(1f), 22, 500, mono = true, lines = 1)
-                    Label(listOfNotNull(take.key, if (take.bars == 1) "1 bar" else "${take.bars} bars").joinToString(" · "), size = 14, color = C.dim)
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Press("−", { set(Math.ceil(take.bpm) - 1) }, Modifier.weight(1f), size = 20, describe = "Slower")
-                Press("+", { set(Math.floor(take.bpm) + 1) }, Modifier.weight(1f), size = 20, describe = "Faster")
-                Press("½", { set(take.bpm / 2) }, Modifier.weight(1f), enabled = take.bpm / 2 >= Take.MIN_BPM, size = 17, describe = "Half the tempo")
-                Press("×2", { set(take.bpm * 2) }, Modifier.weight(1f), enabled = take.bpm * 2 <= Take.MAX_BPM, size = 17, describe = "Double the tempo")
+                    val sure = take.sure >= SketchModel.SURE
+                    Press(take.source.label + if (sure) "" else "?", { sheet = Sheet.SOURCE }, Modifier.weight(1f), enabled = !busy, fg = if (sure) C.text else C.orange, describe = "Heard: ${take.source.label.lowercase()}. Change")
+                    if (found) Press(take.key ?: "Key", { sheet = Sheet.KEY }, Modifier.weight(1f), describe = "Key: ${take.key ?: "none"}. Change")
+                }
+                if (take.sure < SketchModel.SURE) Label("Not sure. Change it if it is something else", size = 14, color = C.orange)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.panel), verticalAlignment = Alignment.CenterVertically) {
+                    val now by rememberUpdatedState(take); val give by rememberUpdatedState { t: Take -> change(idea.withTake(t)) }
+                    Press("−", { give(tempo.to(now, Math.ceil(now.bpm) - 1)) }, Modifier.width(72.dp), size = 22, describe = "Slower", repeat = true)
+                    Label("${bpmText(take.bpm)} BPM", Modifier.weight(1f), 18, 500, mono = true, align = androidx.compose.ui.text.style.TextAlign.Center, lines = 1)
+                    Press("+", { give(tempo.to(now, Math.floor(now.bpm) + 1)) }, Modifier.width(72.dp), size = 22, describe = "Faster", repeat = true)
                 }
             }
-            if (take.notes.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Press(take.key?.let { shortKey(it) } ?: "Key", { sheet = Sheet.KEY }, Modifier.weight(1f).heightIn(min = 52.dp), fg = C.blueSoft, bg = C.blueDeep, describe = "Key: ${take.key ?: "none"}. Change")
-                if (take.tunable) Choice(listOf(true, false), take.inKey, { if (it) "In key" else "As sung" }, Modifier.weight(2.4f)) { change(idea.withTake(take.tuned(it))) }
-            }
-            if (take.notes.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label(if (take.octave == 0) "Octave as recorded" else "Played ${kotlin.math.abs(take.octave)} octave${if (kotlin.math.abs(take.octave) > 1) "s" else ""} ${if (take.octave > 0) "up" else "down"}", Modifier.weight(1f), 14, color = C.dim)
-                Press("−", { change(idea.withTake(take.copy(octave = take.octave - 1))) }, Modifier.width(56.dp), enabled = take.octave > -2, size = 20, describe = "Octave down")
-                Press("+", { change(idea.withTake(take.copy(octave = take.octave + 1))) }, Modifier.width(56.dp), enabled = take.octave < 3, size = 20, describe = "Octave up")
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Label("Play it with", size = 14, color = C.dim)
-                (if (found) Sound.entries else listOf(Sound.ORIGINAL)).chunked(3).forEach { row -> Choice(row, idea.sound, { it.label }) { change(idea.copy(sound = it)) } }
-            }
+            if (found) Sounds(idea.sound) { change(idea.copy(sound = it)) }
             if (idea.takes.size > 1) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label("Take", size = 14, color = C.dim)
                 Row(Modifier.horizontalScrollRow(), Arrangement.spacedBy(8.dp)) {
@@ -118,13 +105,18 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
     when (sheet) {
         Sheet.SOURCE -> Pick("What is it?", close) { Source.entries.forEach { s -> Option(s.label, s.does, s == take.source) { close(); source(s) } } }
         Sheet.KEY -> Pick("Key", close) {
-            Label(if (take.tunable) "The notes move to the closest ones in the key" else "Fix notes moves within this key", size = 14, color = C.soft)
+            val pick = { k: Key -> close(); change(idea.withTake(take.tuned(true, k.name))) }
+            val first = take.keys.ifEmpty { listOfNotNull(take.key) }.mapNotNull(Key::parse)
+            if (first.isNotEmpty()) { Label("Suggested", size = 14, color = C.dim); KeyRow(first, take.key, true, pick) }
+            if (take.tunable) { Label("Notes", Modifier.padding(top = 8.dp), 14, color = C.dim); Choice(listOf(true, false), take.inKey, { if (it) "Pulled to the key" else "As sung" }) { change(idea.withTake(take.tuned(it))) } }
+            if (take.notes.isNotEmpty()) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Label(if (take.octave == 0) "Octave as recorded" else "Played ${abs(take.octave)} octave${if (abs(take.octave) > 1) "s" else ""} ${if (take.octave > 0) "up" else "down"}", Modifier.weight(1f))
+                Press("−", { change(idea.withTake(take.copy(octave = take.octave - 1))) }, Modifier.width(56.dp), C.raised, enabled = take.octave > -2, size = 20, describe = "Octave down")
+                Press("+", { change(idea.withTake(take.copy(octave = take.octave + 1))) }, Modifier.width(56.dp), C.raised, enabled = take.octave < 3, size = 20, describe = "Octave up")
+            }
             for (minor in listOf(false, true)) {
-                Label(if (minor) "Minor" else "Major", size = 14, color = C.dim)
-                (0..11).chunked(6).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { r ->
-                    val k = Key(r, minor); val on = k.name == take.key
-                    Press(PITCH_NAMES[r] + if (minor) "m" else "", { close(); change(idea.withTake(take.tuned(true, k.name))) }, Modifier.weight(1f), if (on) C.yellow else C.raised, if (on) C.ink else C.text, on = on, weight = 600, describe = k.name)
-                } } }
+                Label(if (minor) "All minor keys" else "All major keys", Modifier.padding(top = 8.dp), 14, color = C.dim)
+                (0..11).chunked(6).forEach { row -> KeyRow(row.map { Key(it, minor) }, take.key, false, pick) }
             }
         }
         Sheet.SEND -> Pick("Send", close) { Send.entries.forEach { s -> if (found || s != Send.MIDI) Option(s.label, s.about + if (s == Send.PROJECT) kit(idea.sound) else "", false) { close(); send(s) } } }
@@ -146,6 +138,32 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
             val put = { x: Chord -> chord = null; change(idea.withTake(take.copy(chords = take.chords.mapIndexed { k, old -> if (k == i) old.copy(root = x.root, minor = x.minor, unsure = false) else old }))) }
             if (home.isNotEmpty()) { Label("In ${take.key}", size = 14, color = C.dim); ChordGrid(home, c.chord, put) }
             Label(if (home.isEmpty()) "All" else "Others", size = 14, color = C.dim); ChordGrid(Chord.all.filter { it !in home }, c.chord, put)
+        }
+    }
+}
+
+/** A take before and after the last change of tempo. */
+private class Retimed {
+    private var from: Take? = null; private var made: Take? = null
+    fun to(take: Take, bpm: Double): Take = (if (take == made) from!! else take).let { from = it; it.atTempo(bpm) }.also { made = it }
+}
+
+@Composable
+private fun KeyRow(keys: List<Key>, on: String?, full: Boolean, pick: (Key) -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    keys.forEach { k ->
+        val at = k.name == on
+        Press(if (full) k.name else PITCH_NAMES[k.root] + if (k.minor) "m" else "", { pick(k) }, Modifier.weight(1f), if (at) C.yellow else C.raised, if (at) C.ink else C.text, on = at, weight = 600, describe = k.name)
+    }
+}
+
+/** What plays the loop: the recording, or one of three instruments. Pictures only; their names are for screen readers. */
+@Composable
+private fun Sounds(on: Sound, pick: (Sound) -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.panel).padding(5.dp), Arrangement.spacedBy(5.dp)) {
+    Sound.entries.forEach { s ->
+        Box(Modifier.weight(1f).height(84.dp).clip(RoundedCornerShape(14.dp)).background(if (s == on) C.lit else C.panel).then(if (s == on) Modifier.border(2.dp, C.yellow, RoundedCornerShape(14.dp)) else Modifier)
+            .clickable(role = Role.RadioButton) { pick(s) }.semantics { selected = s == on; contentDescription = if (s == Sound.ORIGINAL) "Play the recording" else "Play it on ${s.label.lowercase()}" }.padding(8.dp), Alignment.Center) {
+            val art = when (s) { Sound.ORIGINAL -> null; Sound.PIANO -> R.drawable.piano; Sound.GUITAR -> R.drawable.guitar; Sound.VIOLIN -> R.drawable.violin }
+            if (art == null) Glyph(Icons.mic, if (s == on) C.text else C.soft, 34.dp) else Image(painterResource(art), null, Modifier.fillMaxSize(), alpha = if (s == on) 1f else .8f)
         }
     }
 }
@@ -183,7 +201,7 @@ private fun ChordTiles(take: Take, playing: Boolean, position: () -> Float, pick
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
         rows.values.forEach { row ->
             val used = row.sumOf { it.value.len }
-            Row(Modifier.fillMaxWidth().height(if (rows.size == 1) 166.dp else 80.dp), Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth().height(if (rows.size == 1) 196.dp else 95.dp), Arrangement.spacedBy(4.dp)) {
                 row.forEach { (i, c) ->
                     Box(Modifier.weight(c.len.toFloat()).fillMaxHeight().clip(RoundedCornerShape(10.dp)).drawBehind {
                         val at = head.value * take.steps

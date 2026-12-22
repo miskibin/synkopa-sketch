@@ -49,20 +49,20 @@ class Listener : AutoCloseable {
 
     /** A voice: tidied, pulled to its key and, when it is low, played an octave up, where a piano sings. */
     private fun sung(audio: Audio, file: String, guess: SourceGuess, raw: List<HeardNote>, beat: Beat?): Take {
-        val (key, off) = Key.ofSung(raw)!!
+        val keys = Key.sung(raw); val (key, off) = keys[0]
         val heard = tidy(raw.map { it.copy(pitch = it.pitch - off) }, key)
-        val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end)
+        val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end, beat)
         val middle = median(heard.map { it.pitch }.toDoubleArray())
-        return take(audio, file, guess, grid, key, beat).copy(notes = grid.sung(heard), octave = Renderer.octaveFor(middle)).tuned(true)
+        return take(audio, file, guess, grid, keys.map { it.first }, beat).copy(notes = grid.sung(heard), octave = Renderer.octaveFor(middle)).tuned(true)
     }
 
     private fun melody(audio: Audio, file: String, guess: SourceGuess, heard: List<HeardNote>, beat: Beat?): Take {
-        val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end)
+        val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end, beat)
         return take(audio, file, guess, grid, Key.ofNotes(heard), beat).copy(notes = grid.notes(heard))
     }
 
-    private fun take(audio: Audio, file: String, guess: SourceGuess, grid: Grid, key: Key?, beat: Beat?) =
-        Take(file, audio.seconds, guess.source, guess.sure, grid.bpm, grid.start, grid.bars, key?.name, beat = beat)
+    private fun take(audio: Audio, file: String, guess: SourceGuess, grid: Grid, keys: List<Key>, beat: Beat?) =
+        Take(file, audio.seconds, guess.source, guess.sure, grid.bpm, grid.start, grid.bars, keys.firstOrNull()?.name, beat = beat, keys = keys.take(3).map { it.name })
 
     private fun model(name: String) = Listener::class.java.getResourceAsStream("/models/$name.onnx")!!.use { it.readBytes() }
 

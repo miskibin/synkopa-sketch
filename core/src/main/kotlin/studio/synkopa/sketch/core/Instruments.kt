@@ -22,8 +22,6 @@ class Instruments {
         Sound.PIANO to Kit(24..96 step 3, listOf(65, 80, 95), 0.5, 13.0),
         Sound.GUITAR to Kit(40..85 step 3, listOf(65, 90), 0.25, 13.0),
         Sound.VIOLIN to Kit(55..97 step 2, listOf(85), 0.6, 24.0),
-        Sound.VIOLIN_PIZZ to Kit((55..93 step 2) - setOf(71, 73), listOf(85), 0.4, 24.0),
-        Sound.CELLO_PIZZ to Kit(36..76 step 2, listOf(85), 0.6, 25.0),
     )
     /** Decoded notes, the last used last: a note is about a megabyte, so only a loop's worth is kept. */
     private val notes = object : LinkedHashMap<String, Pcm>(64, 0.75f, true) {

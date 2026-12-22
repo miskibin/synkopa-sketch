@@ -4,11 +4,12 @@ package studio.synkopa.sketch
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,9 +31,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 object C {
-    val bg = Color(0xFF17191D); val panel = Color(0xFF202329); val raised = Color(0xFF30343C); val well = Color(0xFF0F1115)
+    val bg = Color(0xFF17191D); val panel = Color(0xFF202329); val raised = Color(0xFF30343C); val well = Color(0xFF0F1115); val lit = Color(0xFF4A505B)
     val text = Color(0xFFF4F6F9); val soft = Color(0xFFC0C6CF); val dim = Color(0xFFA8B0BB); val ink = Color(0xFF12151A)
     val yellow = Color(0xFFFDB400); val blue = Color(0xFF4F8EF7); val blueSoft = Color(0xFFCFE0FF); val blueDeep = Color(0xFF2C3A52)
     val red = Color(0xFFE05263); val orange = Color(0xFFE8A33D)
@@ -52,11 +54,13 @@ fun Label(text: String, modifier: Modifier = Modifier, size: Int = 16, weight: I
     Text(text, modifier, color, fontSize = size.sp, lineHeight = (size * 1.25f).sp, fontWeight = FontWeight(weight), fontFamily = if (mono) GeistMono else Geist, textAlign = align, maxLines = lines, overflow = TextOverflow.Ellipsis)
 
 @Composable
-fun Press(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, bg: Color = C.panel, fg: Color = C.text, enabled: Boolean = true, on: Boolean? = null, height: Dp = 48.dp, size: Int = 15, weight: Int = 500, describe: String? = null, icon: (DrawScope.(Color) -> Unit)? = null) {
+fun Press(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, bg: Color = C.panel, fg: Color = C.text, enabled: Boolean = true, on: Boolean? = null, height: Dp = 48.dp, size: Int = 15, weight: Int = 500, describe: String? = null, repeat: Boolean = false, icon: (DrawScope.(Color) -> Unit)? = null) {
+    val touch = remember { MutableInteractionSource() }
+    if (repeat) { val held by touch.collectIsPressedAsState(); val act by rememberUpdatedState(onClick); LaunchedEffect(held) { if (held) { delay(450); while (true) { act(); delay(80) } } } }
     val ink = if (enabled) fg else C.dim.copy(alpha = .5f)
     Row(
         modifier.heightIn(min = height).clip(RoundedCornerShape(12.dp)).background(if (enabled) bg else C.panel)
-            .clickable(enabled, role = Role.Button, onClick = onClick)
+            .clickable(touch, ripple(), enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { on?.let { selected = it }; describe?.let { contentDescription = it } }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
@@ -88,7 +92,6 @@ object Icons {
     val back = lines(.62f, .16f, .28f, .5f, .28f, .5f, .62f, .84f)
     val send = lines(.5f, .08f, .5f, .62f, .5f, .08f, .28f, .3f, .5f, .08f, .72f, .3f, .16f, .6f, .16f, .92f, .16f, .92f, .84f, .92f, .84f, .92f, .84f, .6f)
     val bin = lines(.12f, .24f, .88f, .24f, .4f, .1f, .6f, .1f, .24f, .26f, .3f, .92f, .3f, .92f, .7f, .92f, .7f, .92f, .76f, .26f)
-    val metronome = lines(.34f, .1f, .66f, .1f, .34f, .1f, .16f, .92f, .66f, .1f, .84f, .92f, .16f, .92f, .84f, .92f, .5f, .7f, .86f, .2f)
     val mic: DrawScope.(Color) -> Unit = { c ->
         val w = size.width
         drawRoundRect(c, androidx.compose.ui.geometry.Offset(w * .34f, w * .04f), androidx.compose.ui.geometry.Size(w * .32f, w * .54f), androidx.compose.ui.geometry.CornerRadius(w * .16f))

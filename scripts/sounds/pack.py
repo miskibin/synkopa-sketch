@@ -3,8 +3,6 @@
     cargo run -- grand-piano <kit folder> out/piano 5 24:96:3 0.65,0.8,0.95
     cargo run -- jazz-guitar <kit folder> out/guitar 4.5 40:85:3 0.65,0.9
     cargo run -- solo-violin <kit folder> out/violin 6 55:97:2 0.85 Arco
-    cargo run -- solo-violin <kit folder> out/violin_pizz 3 55:97:2 0.85 Pizzicato
-    cargo run -- cello <kit folder> out/cello_pizz 4 36:76:2 0.85 Pizzicato
     cargo run -- room - out/room
     python pack.py out
 
@@ -16,10 +14,7 @@ from scipy.interpolate import CubicSpline
 
 src = pathlib.Path(sys.argv[1]); dst = pathlib.Path(__file__).parents[2] / "core/src/main/resources/sounds"
 dst.mkdir(parents=True, exist_ok=True)
-RATES = {"piano": 96, "guitar": 80, "violin": 80, "violin_pizz": 96, "cello_pizz": 96}
-
-# two of the recordings are not in tune with themselves; their neighbours play for them
-SKIP = {"violin_pizz": ["71-85", "73-85", "95-85", "97-85"]}
+RATES = {"piano": 96, "guitar": 80, "violin": 80}
 
 def cents(kit, x, sr, key):
     """How far a note is from its key, by its median pitch: a bowed note swings, a plucked one is over soon."""
@@ -43,18 +38,17 @@ def pack(job):
 
 def level(kit, f):
     x, sr = sf.read(f)
-    a, b = (0, 0.3) if "pizz" in kit else (0.1, 1.1)
-    return 20 * np.log10(np.sqrt((x[int(a * sr):int(b * sr)] ** 2).mean()))
+    return 20 * np.log10(np.sqrt((x[int(0.1 * sr):int(1.1 * sr)] ** 2).mean()))
 
 jobs = []
 for kit in RATES:
-    files = [f for f in (src / kit).glob("*.wav") if f.stem not in SKIP.get(kit, [])]
+    files = list((src / kit).glob("*.wav"))
     gains = {}
     for hit in {f.stem.split("-")[1] for f in files}:
         # the recordings jump in level from string to string and section to section, and a hummed
         # tune gives that no meaning: every note goes to the smooth curve through all of them
         some = [f for f in files if f.stem.endswith("-" + hit)]; keys = [int(f.stem.split("-")[0]) for f in some]
-        db = np.array([level(kit, f) for f in some]); smooth = np.polyval(np.polyfit(keys, db, 1 if "pizz" in kit else 2), keys)
+        db = np.array([level(kit, f) for f in some]); smooth = np.polyval(np.polyfit(keys, db, 2), keys)
         print(kit, hit, "corrected by up to %.1f dB" % np.abs(smooth - db).max())
         gains.update(zip(some, 10 ** (np.clip(smooth - db, -15, 15) / 20)))
     peak = max(np.abs(sf.read(f)[0]).max() * gains[f] for f in files)

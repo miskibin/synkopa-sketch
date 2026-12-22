@@ -90,11 +90,6 @@ object SynkopaProject {
             }
             putJsonArray("sources") {
                 source(11, name, path, recording.seconds, recording.rate, 20 * log10(peak))
-                when (sound) {
-                    Sound.EPIANO -> source(13, "FM Piano", "lib:Standard/fm-piano.flac", 3.0, 44100, -1f)
-                    Sound.BASS -> source(13, "808 Pure", "lib:Standard/bass-808-pure.flac", 2.0, 44100, -1f)
-                    else -> Unit
-                }
             }
             putJsonArray("clips") {
                 clip(20, 0, 0.0, minOf(beats, recording.seconds / beat - offset), offset, "audio", 11)
@@ -103,11 +98,9 @@ object SynkopaProject {
             putJsonObject("loop") { put("a", 0.0); put("b", beats) }
             putJsonArray("channels") {
                 addJsonObject {
-                    put("id", 12); put("name", if (sound == Sound.ORIGINAL) Sound.PIANO.label else sound.label); put("color", "#e0a44a"); level(if (sound == Sound.BASS) 0.5 else 0.7937); put("mute", false); put("solo", false)
-                    when (sound) {
-                        Sound.EPIANO, Sound.BASS -> { put("kind", "sample"); put("source", 13); put("root", if (sound == Sound.BASS) 24 else 48) }
-                        else -> { put("kind", "keys"); putJsonObject("keys") { put("instrument", "grand-piano") }; put("root", 60) }
-                    }
+                    val plays = if (sound == Sound.ORIGINAL) Sound.PIANO else sound
+                    put("id", 12); put("name", plays.label); put("color", "#e0a44a"); level(); put("mute", false); put("solo", false); put("root", 60)
+                    Instruments().channel(plays).forEach { (k, v) -> put(k, v) }
                 }
             }
             put("key", key?.root); put("scale", if (key?.minor == true) 2 else 1); put("nextId", 100)

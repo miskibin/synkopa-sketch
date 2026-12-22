@@ -14,6 +14,8 @@ fun inspect(file: File) {
         println(l.guess(audio))
         val t = l.hear(audio, file.name)
         println("${t.source} ${t.sure} bpm ${t.bpm} offset ${t.offset} bars ${t.bars} key ${t.key}")
+        val r = Renderer()
+        for (sound in Sound.entries) for (pass in 1..2) { val at = System.nanoTime(); r.loop(t, audio, sound); println("$sound ${t.loopSeconds} s rendered in ${(System.nanoTime() - at) / 1000000} ms") }
         for (sound in Sound.entries) File(file.path.removeSuffix(".wav") + "-${sound.name.lowercase()}.wav").outputStream().use { Wav.write(Renderer().loop(t, audio, sound), it) }
         t.notes.forEach { println(it) }; t.chords.forEach { println(it) }
     }

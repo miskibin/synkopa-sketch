@@ -6,7 +6,7 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Reads PCM and float WAV files (mixed down to mono) and writes 16-bit mono. */
+/** Reads PCM and float WAV files (mixed down to mono) and writes 16-bit ones. */
 object Wav {
     class Unsupported(message: String) : Exception(message)
 
@@ -56,17 +56,20 @@ object Wav {
         throw Unsupported("WAV file has no sound in it")
     }
 
-    fun header(rate: Int, dataBytes: Int): ByteArray = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+    fun header(rate: Int, dataBytes: Int, channels: Int = 1): ByteArray = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
         put("RIFF".toByteArray()); putInt(36 + dataBytes); put("WAVEfmt ".toByteArray())
-        putInt(16); putShort(1); putShort(1); putInt(rate); putInt(rate * 2); putShort(2); putShort(16)
+        putInt(16); putShort(1); putShort(channels.toShort()); putInt(rate); putInt(rate * 2 * channels); putShort((2 * channels).toShort()); putShort(16)
         put("data".toByteArray()); putInt(dataBytes)
     }.array()
 
     fun write(audio: Audio, out: OutputStream) {
         val b = ByteBuffer.allocate(audio.samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         for (s in audio.samples) b.putShort((s.coerceIn(-1f, 1f) * 32767).toInt().toShort())
-        out.write(header(audio.rate, b.capacity())); out.write(b.array())
+        out.write(header(audio.rate, b.capacity(), audio.channels)); out.write(b.array())
     }
+
+    /** The samples of a 16-bit stereo file this app ships, as they are. */
+    internal fun stereo(file: ByteArray): FloatArray { val b = ByteBuffer.wrap(file, 44, file.size - 44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer(); return FloatArray(b.remaining()) { b.get(it) / 32768f } }
 
     private fun tag(b: ByteBuffer, at: Int) = String(ByteArray(4) { b.get(at + it) }, Charsets.US_ASCII)
 }

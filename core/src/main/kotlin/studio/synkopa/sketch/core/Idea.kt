@@ -24,7 +24,7 @@ data class ChordBlock(val step: Int, val len: Int, val root: Int, val minor: Boo
 
 /** What the loop plays the notes with; [ORIGINAL] is the recording itself. */
 @Serializable
-enum class Sound(val label: String) { ORIGINAL("Original"), PIANO("Piano"), EPIANO("E-piano"), BASS("808") }
+enum class Sound(val label: String) { ORIGINAL("Original"), PIANO("Piano"), EPIANO("E-piano"), GUITAR("Guitar"), STRINGS("Strings"), BASS("Bass") }
 
 /**
  * One recording and what was heard in it. The loop is [bars] long at [bpm] and starts [offset]

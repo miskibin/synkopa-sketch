@@ -65,11 +65,11 @@ class CoreTest {
         val chords = listOf(9 to true, 5 to false, 0 to false, 7 to false)
         val written = Take("", 0.0, Source.PIANO, 1.0, 96.0, 0.0, 4, null, emptyList(),
             chords.flatMapIndexed { i, (r, m) -> List(4) { ChordBlock(i * 16 + it * 4, 4, r, m) } })
-        val t = l.hear(Renderer().loop(written, null, Sound.PIANO), "x", Source.PIANO)
+        val t = l.hear(Renderer().loop(written, null, Sound.PIANO).mono(), "x", Source.PIANO)
         assertEquals(listOf("Am", "F", "C", "G"), t.chords.map { it.chord.name })
         assertEquals(listOf(0, 16, 32, 48), t.chords.map { it.step })
         assertEquals(96.0, t.bpm, 1.0); assertEquals(4, t.bars)
-        assertTrue(l.guess(Renderer().loop(written, null, Sound.PIANO)) != null)
+        assertTrue(l.guess(Renderer().loop(written, null, Sound.PIANO).mono()) != null)
     }
 
     @Test fun tempoChangeKeepsNotesOnTheRecording() {
@@ -121,7 +121,16 @@ class CoreTest {
     @Test fun octaveMovesWhatIsPlayedNotWhatWasSung() {
         val up = take.copy(octave = 1)
         assertEquals(tune.map { it + 12 }, Renderer.voices(up, Sound.PIANO).map { it.key })
-        assertEquals(Renderer.voices(take, Sound.BASS), Renderer.voices(up, Sound.BASS))
+        assertEquals(Renderer.voices(take, Sound.BASS).map { it.key + 12 }, Renderer.voices(up, Sound.BASS).map { it.key })
+    }
+
+    @Test fun bassKeepsTheTune() {
+        for (octave in listOf(0, -24)) {
+            val t = take.copy(notes = take.notes.map { it.copy(key = it.key + octave) }, octave = if (octave == 0) 0 else 1)
+            val low = Renderer.voices(t, Sound.BASS).map { it.key }
+            assertEquals(tune.zipWithNext { a, b -> b - a }, low.zipWithNext { a, b -> b - a })
+            assertTrue("$low", low.all { it in 28..52 })
+        }
     }
 
     @Test fun keysAndChords() {
@@ -138,14 +147,38 @@ class CoreTest {
             assertEquals(s.name, take.loopSeconds, a.seconds, 0.001)
             assertTrue(s.name, a.samples.maxOf { abs(it) } in 0.3f..0.9f)
         }
-        // the piano plays what is written: the same finder hears the same tune in it
-        val heard = NoteFinder().find(PitchTracker().track(Renderer().loop(take, null, Sound.EPIANO)))
-        assertEquals(tune, heard.map { it.key })
+        // what sounds is what is written: the same finder hears the same tune in it
+        for (s in listOf(Sound.EPIANO, Sound.GUITAR)) assertEquals(s.name, tune, NoteFinder().find(PitchTracker().track(Renderer().loop(take, null, s).mono())).map { it.key })
+    }
+
+    @Test fun everyKeyOfEveryInstrumentIsInTune() {
+        val r = Renderer()
+        for (s in Sound.entries - Sound.ORIGINAL) for (key in if (s == Sound.BASS) listOf(28, 41, 50) else listOf(41, 53, 59, 70, 77)) {
+            val one = Take("x", 2.0, Source.PIANO, 1.0, 120.0, 0.0, 1, notes = listOf(Note(0, 14, key, loud = 1.0)))
+            val a = r.loop(one, null, s, 44100).mono(); val fft = Fft(1 shl 17)
+            val re = DoubleArray(fft.size) { if (it < a.frames) a.samples[it].toDouble() else 0.0 }; val im = DoubleArray(fft.size); fft.forward(re, im)
+            // the strongest partial of the first four near where it should be
+            val off = (1..4).map { h ->
+                val f = 440 * Math.pow(2.0, (key - 69) / 12.0) * h
+                val from = (f * 0.97 * fft.size / 44100).toInt(); val best = (from..(f * 1.03 * fft.size / 44100).toInt()).maxBy { re[it] * re[it] + im[it] * im[it] }
+                (re[best] * re[best] + im[best] * im[best]) to 1200 * Math.log(best * 44100.0 / fft.size / f) / Math.log(2.0)
+            }.maxBy { it.first }.second
+            assertTrue("$s $key is $off cents off", abs(off) < 20)
+        }
+    }
+
+    @Test fun loopHasNoClickWhereItComesRound() {
+        for (s in Sound.entries - Sound.ORIGINAL) {
+            val a = Renderer().loop(take, null, s); val n = a.frames
+            fun step(i: Int) = abs(a.samples[(i % n) * 2] - a.samples[((i + n - 1) % n) * 2])
+            assertTrue(s.name, step(0) <= (1 until n).maxOf { step(it) } * 0.5)
+            assertTrue(s.name, a.samples.indices.any { it % 2 == 0 && a.samples[it] != a.samples[it + 1] } || s == Sound.BASS)
+        }
     }
 
     @Test fun bassCanBeHeardOnAPhone() {
         // what is left above 150 Hz, roughly what a phone speaker plays
-        val a = Renderer().loop(take, null, Sound.BASS); val k = 1 - kotlin.math.exp(-2 * PI * 150 / a.rate)
+        val a = Renderer().loop(take, null, Sound.BASS).mono(); val k = 1 - kotlin.math.exp(-2 * PI * 150 / a.rate)
         var low = 0.0; var low2 = 0.0; var rest = 0.0; var all = 0.0
         for (v in a.samples) { low += k * (v - low); val h = v - low; low2 += k * (h - low2); rest += (h - low2) * (h - low2); all += v * v }
         assertTrue("share ${rest / all}", rest / all > 0.03)
@@ -157,7 +190,7 @@ class CoreTest {
         val hex = b.joinToString("") { "%02x".format(it) }
         assertTrue(hex.contains("ff51030927c0")) // 600000 µs = 100 BPM
         assertTrue(hex.contains("ff59020001")) // A minor: no sharps, minor
-        assertEquals(8, Regex("90[0-9a-f]{2}66").findAll(hex).count())
+        assertEquals(8, Regex("90[0-9a-f]{2}72").findAll(hex).count())
         assertTrue(hex.endsWith("ff2f00"))
         assertEquals(b.size - 22, java.nio.ByteBuffer.wrap(b, 18, 4).int)
     }
@@ -171,7 +204,11 @@ class CoreTest {
             val p = Json.parseToJsonElement(String(files.getValue("My- hum - 1/My- hum - 1.synkopa"))).jsonObject
             assertEquals(100.0, p.getValue("bpm").jsonPrimitive.double, 0.0)
             assertEquals(hummed.seconds, Wav.read(ByteArrayInputStream(files.values.maxBy { it.size })).seconds, 0.001)
+            val channel = p.getValue("channels").jsonArray.single().jsonObject
+            assertEquals(when (s) { Sound.BASS -> null; Sound.EPIANO -> "wurlitzer"; Sound.GUITAR -> "jazz-guitar"; Sound.STRINGS -> "strings"; else -> "grand-piano" }, channel["keys"]?.jsonObject?.get("instrument")?.jsonPrimitive?.content)
+            assertEquals(s == Sound.BASS, "synth" in channel)
             File("build/exports").mkdirs(); File("build/exports/${s.name}.zip").writeBytes(out.toByteArray())
+            File("build/exports/${s.name}.wav").outputStream().use { Wav.write(Renderer().loop(take, hummed, s), it) }
         }
         File("build/exports/hum.mid").writeBytes(Midi.write("Hum", take))
         assertEquals("Sketch", SynkopaProject.fileName("")); assertEquals("a-b", SynkopaProject.fileName("a/b"))

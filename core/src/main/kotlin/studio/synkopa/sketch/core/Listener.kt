@@ -52,7 +52,7 @@ class Listener : AutoCloseable {
         val heard = tidy(raw.map { it.copy(pitch = it.pitch - off) }, key)
         val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end)
         val middle = median(heard.map { it.pitch }.toDoubleArray())
-        return take(audio, file, guess, grid, key).copy(notes = grid.sung(heard), octave = if (middle < 55) 1 else 0).tuned(true)
+        return take(audio, file, guess, grid, key).copy(notes = grid.sung(heard), octave = Renderer.octaveFor(middle)).tuned(true)
     }
 
     private fun melody(audio: Audio, file: String, guess: SourceGuess, heard: List<HeardNote>): Take {

@@ -37,6 +37,8 @@ import studio.synkopa.sketch.core.*
 import kotlin.math.abs
 
 fun bpmText(bpm: Double) = if (abs(bpm - Math.round(bpm)) < .05) "${Math.round(bpm)}" else "%.1f".format(java.util.Locale.ROOT, bpm)
+/** Synkopa ships only the piano and the synth; the others it downloads when asked to. */
+private fun kit(s: Sound) = when (s) { Sound.EPIANO -> 21; Sound.GUITAR -> 211; Sound.STRINGS -> 198; else -> null }?.let { ". In Synkopa, download the ${s.label.lowercase()} once ($it MB)" } ?: ""
 private fun shortKey(name: String) = name.replace(" minor", "m").replace(" major", "")
 fun pitchName(key: Int) = PITCH_NAMES[Math.floorMod(key, 12)] + (key / 12 - 1)
 
@@ -93,7 +95,7 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label("Play it with", size = 14, color = C.dim)
-                Choice(if (found) Sound.entries else listOf(Sound.ORIGINAL), idea.sound, { it.label }) { change(idea.copy(sound = it)) }
+                (if (found) Sound.entries else listOf(Sound.ORIGINAL)).chunked(3).forEach { row -> Choice(row, idea.sound, { it.label }) { change(idea.copy(sound = it)) } }
             }
             if (idea.takes.size > 1) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label("Take", size = 14, color = C.dim)
@@ -125,7 +127,7 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
                 } } }
             }
         }
-        Sheet.SEND -> Pick("Send", close) { Send.entries.forEach { s -> if (found || s != Send.MIDI) Option(s.label, s.about, false) { close(); send(s) } } }
+        Sheet.SEND -> Pick("Send", close) { Send.entries.forEach { s -> if (found || s != Send.MIDI) Option(s.label, s.about + if (s == Send.PROJECT) kit(idea.sound) else "", false) { close(); send(s) } } }
         Sheet.RENAME -> {
             var name by remember { mutableStateOf(idea.name) }
             AlertDialog(close, { TextButton({ close(); if (name.isNotBlank()) change(idea.copy(name = name.trim())) }) { Label("Save", weight = 600, color = C.yellow) } }, dismissButton = { TextButton(close) { Label("Cancel") } },

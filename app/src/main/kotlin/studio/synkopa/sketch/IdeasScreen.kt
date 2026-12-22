@@ -26,10 +26,10 @@ import androidx.compose.ui.unit.sp
 import studio.synkopa.sketch.core.Idea
 
 private const val CREDITS = "Your recordings stay on this phone. The app cannot use the internet.\n\n" +
-    "Piano: Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0 (creativecommons.org/licenses/by/3.0), shortened and made mono.\n\n" +
-    "E-piano: Versilian Community Sample Library. 808: Johnnie_Holiday on Freesound. Both CC0.\n\n" +
+    "The instruments are Synkopa's, played by its engine and shortened. Piano: Salamander Grand Piano V3 by Alexander Holm. E-piano: Greg Sullivan's E-Pianos, mapped by kinwie. Both CC BY 3.0 (creativecommons.org/licenses/by/3.0).\n\n" +
+    "Guitar: Black And Green Guitars by Karoryfer Samples. Strings: VSCO 2 Community Edition by Versilian Studios. Both CC0.\n\n" +
     "Note finding for instruments: Basic Pitch, Copyright 2022 Spotify AB. Sound recognition: YAMNet by Google. Both Apache License 2.0 (apache.org/licenses/LICENSE-2.0), as are AndroidX and Kotlin.\n\n" +
-    "ONNX Runtime by Microsoft, MIT License. Geist font by The Geist Project Authors, SIL Open Font License 1.1.\n\n" +
+    "ONNX Runtime by Microsoft, MIT License. Concentus, a port of the Opus decoder, BSD License (opus-codec.org/license). Geist font by The Geist Project Authors, SIL Open Font License 1.1.\n\n" +
     "Trained with FSD50K, GuitarSet and Vocadito (CC BY 4.0)."
 
 private enum class Show(val label: String) { ALL("All"), VOICE("Voice"), INSTRUMENTS("Instruments") }

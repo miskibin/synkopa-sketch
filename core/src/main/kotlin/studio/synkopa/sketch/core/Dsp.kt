@@ -11,9 +11,12 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Mono audio, samples in -1..1. */
-class Audio(val samples: FloatArray, val rate: Int) {
-    val seconds: Double get() = samples.size.toDouble() / rate
+/** Samples in -1..1, those of the channels side by side. Everything that is listened to is mono; only rendered loops are stereo. */
+class Audio(val samples: FloatArray, val rate: Int, val channels: Int = 1) {
+    val frames get() = samples.size / channels
+    val seconds: Double get() = frames.toDouble() / rate
+
+    fun mono() = if (channels == 1) this else Audio(FloatArray(frames) { i -> var s = 0f; for (c in 0 until channels) s += samples[i * channels + c]; s / channels }, rate)
 
     /** Windowed-sinc resampling (band-limited below the lower of the two Nyquist rates). */
     fun resampled(to: Int): Audio {

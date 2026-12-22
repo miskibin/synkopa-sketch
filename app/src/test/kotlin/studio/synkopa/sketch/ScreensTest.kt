@@ -65,6 +65,11 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Take 1").performScrollTo().performClick(); assertEquals(0, last.current)
     }
 
+    @Test fun sendingSaysWhichInstrumentSynkopaMustDownload() {
+        show { Open(hum.copy(sound = Sound.STRINGS)) {} }
+        rule.onNodeWithText("Send").performClick(); rule.onNodeWithText("download the strings once (198 MB)", substring = true).assertExists()
+    }
+
     @Test fun keyPullsTheNotes() {
         var last = hum; show { Open(hum) { last = it } }
         rule.onNodeWithContentDescription("Key: A minor. Change").performScrollTo().performClick(); shot("key")

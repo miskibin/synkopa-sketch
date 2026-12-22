@@ -37,9 +37,10 @@ import studio.synkopa.sketch.core.*
 import kotlin.math.abs
 
 fun bpmText(bpm: Double) = if (abs(bpm - Math.round(bpm)) < .05) "${Math.round(bpm)}" else "%.1f".format(java.util.Locale.ROOT, bpm)
+private fun shortKey(name: String) = name.replace(" minor", "m").replace(" major", "")
 fun pitchName(key: Int) = PITCH_NAMES[Math.floorMod(key, 12)] + (key / 12 - 1)
 
-private enum class Sheet { SOURCE, SEND, RENAME, DELETE }
+private enum class Sheet { KEY, SOURCE, SEND, RENAME, DELETE }
 
 @Composable
 fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, position: () -> Float, change: (Idea) -> Unit, source: (Source) -> Unit, play: () -> Unit, stop: () -> Unit, back: () -> Unit, newTake: () -> Unit, fix: () -> Unit, send: (Send) -> Unit, delete: () -> Unit) {
@@ -81,6 +82,15 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
                 Press("×2", { set(take.bpm * 2) }, Modifier.weight(1f), enabled = take.bpm * 2 <= Take.MAX_BPM, size = 17, describe = "Double the tempo")
                 }
             }
+            if (take.notes.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Press(take.key?.let { shortKey(it) } ?: "Key", { sheet = Sheet.KEY }, Modifier.weight(1f).heightIn(min = 52.dp), fg = C.blueSoft, bg = C.blueDeep, describe = "Key: ${take.key ?: "none"}. Change")
+                if (take.tunable) Choice(listOf(true, false), take.inKey, { if (it) "In key" else "As sung" }, Modifier.weight(2.4f)) { change(idea.withTake(take.tuned(it))) }
+            }
+            if (take.notes.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(if (take.octave == 0) "Octave as recorded" else "Played ${kotlin.math.abs(take.octave)} octave${if (kotlin.math.abs(take.octave) > 1) "s" else ""} ${if (take.octave > 0) "up" else "down"}", Modifier.weight(1f), 14, color = C.dim)
+                Press("−", { change(idea.withTake(take.copy(octave = take.octave - 1))) }, Modifier.width(56.dp), enabled = take.octave > -2, size = 20, describe = "Octave down")
+                Press("+", { change(idea.withTake(take.copy(octave = take.octave + 1))) }, Modifier.width(56.dp), enabled = take.octave < 3, size = 20, describe = "Octave up")
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label("Play it with", size = 14, color = C.dim)
                 Choice(if (found) Sound.entries else listOf(Sound.ORIGINAL), idea.sound, { it.label }) { change(idea.copy(sound = it)) }
@@ -105,6 +115,16 @@ fun IdeaScreen(idea: Idea, playing: Boolean, busy: Boolean, message: String?, po
     val close = { sheet = null }
     when (sheet) {
         Sheet.SOURCE -> Pick("What is it?", close) { Source.entries.forEach { s -> Option(s.label, s.does, s == take.source) { close(); source(s) } } }
+        Sheet.KEY -> Pick("Key", close) {
+            Label(if (take.tunable) "The notes move to the closest ones in the key" else "Fix notes moves within this key", size = 14, color = C.soft)
+            for (minor in listOf(false, true)) {
+                Label(if (minor) "Minor" else "Major", size = 14, color = C.dim)
+                (0..11).chunked(6).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { r ->
+                    val k = Key(r, minor); val on = k.name == take.key
+                    Press(PITCH_NAMES[r] + if (minor) "m" else "", { close(); change(idea.withTake(take.tuned(true, k.name))) }, Modifier.weight(1f), if (on) C.yellow else C.raised, if (on) C.ink else C.text, on = on, weight = 600, describe = k.name)
+                } } }
+            }
+        }
         Sheet.SEND -> Pick("Send", close) { Send.entries.forEach { s -> if (found || s != Send.MIDI) Option(s.label, s.about, false) { close(); send(s) } } }
         Sheet.RENAME -> {
             var name by remember { mutableStateOf(idea.name) }

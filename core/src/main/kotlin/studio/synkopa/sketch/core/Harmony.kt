@@ -139,6 +139,16 @@ fun line(keys: Keys, onset: Double = 0.5, frame: Double = 0.3): List<HeardNote> 
 data class Key(val root: Int, val minor: Boolean) {
     val name get() = PITCH_NAMES[root] + if (minor) " minor" else " major"
     val scale: Set<Int> get() = (if (minor) listOf(0, 2, 3, 5, 7, 8, 10) else listOf(0, 2, 4, 5, 7, 9, 11)).map { (it + root) % 12 }.toSet()
+    /**
+     * The note of the key a pitch was most likely meant to be. The nearest one, but where it falls
+     * between two, the one tunes use more: the root before the second.
+     */
+    fun nearest(pitch: Double): Int {
+        val profile = profile(minor)
+        return (Math.floor(pitch).toInt() - 2..Math.floor(pitch).toInt() + 3).filter { Math.floorMod(it, 12) in scale }
+            .maxBy { ln(profile[Math.floorMod(it - root, 12)]) - 0.5 * ((pitch - it) / SUNG).pow(2) }
+    }
+
     /** The triads that belong to the key, from its first degree up. */
     val chords: List<Chord> get() {
         val degrees = if (minor) listOf(0 to true, 3 to false, 5 to true, 7 to true, 8 to false, 10 to false)
@@ -147,6 +157,37 @@ data class Key(val root: Int, val minor: Boolean) {
     }
 
     companion object {
+        /** How far, in semitones, an untrained voice strays from the note it means. */
+        private const val SUNG = 0.55
+        private fun profile(minor: Boolean) = if (minor) MINOR else MAJOR
+
+        /**
+         * Key and tuning of a tune sung out of tune. Every key at every tuning is tried against the
+         * pitches as sung, not as rounded: rounding first would turn each miss into a wrong note.
+         * Returns the key and how many semitones the voice sits above it.
+         */
+        fun ofSung(notes: List<HeardNote>): Pair<Key, Double>? {
+            if (notes.isEmpty()) return null
+            var best = Key(0, false) to 0.0; var top = Double.NEGATIVE_INFINITY
+            for (minor in listOf(false, true)) {
+                val scale = Key(0, minor).scale; val p = profile(minor)
+                val odds = DoubleArray(12) { if (it in scale) p[it] else 0.35 }.let { o -> val s = o.sum(); DoubleArray(12) { o[it] / s } }
+                for (root in 0..11) for (step in -5..5) {
+                    val off = step * 0.1
+                    var fit = -0.5 * (off / 0.25).pow(2)
+                    for ((i, n) in notes.withIndex()) {
+                        var sum = 1e-6
+                        val x = n.pitch - off - root
+                        for (d in Math.floor(x).toInt() - 2..Math.floor(x).toInt() + 3) sum += odds[Math.floorMod(d, 12)] * exp(-0.5 * ((x - d) / SUNG).pow(2))
+                        // a tune rests, and above all ends, on notes that belong
+                        fit += ln(sum) * min(1.5, 0.4 + (n.end - n.start) * 1.6) * if (i == notes.lastIndex) 1.5 else 1.0
+                    }
+                    if (fit > top) { top = fit; best = Key(root, minor) to off }
+                }
+            }
+            return best
+        }
+
         private val MAJOR = doubleArrayOf(6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
         private val MINOR = doubleArrayOf(6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
 

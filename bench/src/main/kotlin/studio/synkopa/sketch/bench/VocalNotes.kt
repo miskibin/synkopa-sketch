@@ -1,5 +1,7 @@
 package studio.synkopa.sketch.bench
 
+import studio.synkopa.sketch.core.Audio
+import studio.synkopa.sketch.core.rms
 import studio.synkopa.sketch.core.HeardNote
 import studio.synkopa.sketch.core.NoteFinder
 import studio.synkopa.sketch.core.NoteParams
@@ -38,6 +40,28 @@ fun f1(hit: Int, truth: Int, found: Int) = if (truth + found == 0) 1.0 else 2.0 
 /** Sung notes against vocadito's two annotators. Even singers tune, odd singers test. */
 class VocalNotes(private val root: File) {
     private class Take(val id: Int, val test: Boolean, val curve: PitchCurve, val a1: List<Truth>, val a2: List<Truth>)
+
+    /** A phone held close: rumble and breath over the singing, 12 dB below it. */
+    private fun rough(a: Audio, seed: Long): Audio {
+        val r = java.util.Random(seed); var brown = 0.0
+        val n = FloatArray(a.samples.size) { brown = brown * 0.995 + r.nextGaussian() * 0.1; (brown + 0.35 * r.nextGaussian()).toFloat() }
+        val g = (rms(a.samples, 0, a.samples.size) / rms(n, 0, n.size) * 0.25).toFloat()
+        return Audio(FloatArray(n.size) { a.samples[it] + n[it] * g }, a.rate)
+    }
+
+    /** Pitch trackers against each other, on clean and on rough recordings. */
+    fun trackers(test: Boolean, makes: Map<String, () -> PitchTracker>) {
+        val singers = File(root, "vocadito_metadata.csv").readLines().drop(1).map { it.split(',') }.associate { it[0].toInt() to it[1].drop(1).toInt() }.filter { (it.value % 2 == 1) == test }
+        val audio = singers.keys.map { it to Wav.read(File(root, "Audio/vocadito_$it.wav")) }
+        for ((name, make) in makes) {
+            val line = StringBuilder("%-34s".format(name))
+            for (noisy in listOf(false, true)) {
+                val s = score(audio.parallelStream().map { (id, a) -> Take(id, test, make().track(if (noisy) rough(a, id.toLong()) else a), notes(id, "A1"), notes(id, "A2")) }.toList(), NoteParams())
+                line.append("  %s %.3f, with ends %.3f, %.0f notes".format(if (noisy) "rough" else "clean", (s[0] + s[1]) / 2, (s[2] + s[3]) / 2, s[4]))
+            }
+            println(line)
+        }
+    }
 
     fun run(args: List<String>) {
         val singers = File(root, "vocadito_metadata.csv").readLines().drop(1).map { it.split(',') }.associate { it[0].toInt() to it[1].drop(1).toInt() }

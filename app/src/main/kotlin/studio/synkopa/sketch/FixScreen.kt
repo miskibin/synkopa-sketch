@@ -38,7 +38,7 @@ fun FixScreen(idea: Idea, playing: Boolean, position: () -> Float, change: (Idea
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Press("", { at = i - 1 }, Modifier.width(48.dp), enabled = i > 0, describe = "Previous note", icon = Icons.back)
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Label(n?.let { pitchName(it.key) } ?: "–", size = 22, weight = 600)
+                    Label(n?.let { pitchName(it.key + 12 * take.octave) } ?: "–", size = 22, weight = 600)
                     Label(if (n == null) "" else if (n.unsure) "Not sure about this one" else "Note ${i + 1} of ${notes.size}", size = 14, color = if (n?.unsure == true) C.orange else C.dim)
                 }
                 Press("›", { at = i + 1 }, Modifier.width(48.dp), enabled = i < notes.size - 1, size = 24, describe = "Next note")

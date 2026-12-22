@@ -9,7 +9,12 @@ const val STEPS_PER_BAR = 16
 
 /** A note on the grid; [step] and [len] in sixteenths from the start of the loop. */
 @Serializable
-data class Note(val step: Int, val len: Int, val key: Int, val unsure: Boolean = false)
+data class Note(
+    val step: Int, val len: Int, val key: Int, val unsure: Boolean = false,
+    /** The pitch as it was sung, with cents; null once the note was moved by hand, which key changes then leave alone. */
+    val sung: Double? = null,
+    val loud: Double = 0.8,
+)
 
 /** A chord on the grid. */
 @Serializable
@@ -37,11 +42,26 @@ data class Take(
     val key: String? = null,
     val notes: List<Note> = emptyList(),
     val chords: List<ChordBlock> = emptyList(),
+    /** Sung notes are pulled to the notes of [key]. */
+    val inKey: Boolean = false,
+    /** Octaves the notes are played above where they were sung. */
+    val octave: Int = 0,
 ) {
     val steps get() = bars * STEPS_PER_BAR
     val stepSeconds get() = 60 / bpm / 4
     val loopSeconds get() = steps * stepSeconds
     val unsure get() = notes.count { it.unsure } + chords.count { it.unsure }
+
+    /** The same tune pulled to [key], or left as it was sung. */
+    fun tuned(inKey: Boolean, key: String? = this.key): Take {
+        val k = key?.let(Key::parse)
+        return copy(inKey = inKey && k != null, key = key, notes = notes.map { n ->
+            val p = n.sung ?: return@map n
+            n.copy(key = if (inKey && k != null) k.nearest(p) else p.roundToInt())
+        })
+    }
+    /** Whether there is anything to pull: notes of a voice that were not moved by hand. */
+    val tunable get() = notes.any { it.sung != null }
 
     /** The same take read at another tempo: everything stays where it sounds in the recording. */
     fun atTempo(new: Double): Take {
@@ -79,7 +99,7 @@ object Fix {
         val n = notes[i]
         var to = n.key + semitones
         if (key != null && kotlin.math.abs(semitones) == 1) while (Math.floorMod(to, 12) !in key.scale) to += semitones
-        return if (to !in 21..108) notes else notes.with(i, n.copy(key = to, unsure = false))
+        return if (to !in 21..108) notes else notes.with(i, n.copy(key = to, unsure = false, sung = null))
     }
 
     fun shift(notes: List<Note>, i: Int, by: Int, steps: Int): List<Note> {

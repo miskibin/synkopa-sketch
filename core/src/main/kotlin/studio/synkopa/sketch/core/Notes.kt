@@ -6,8 +6,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** A note as it was sung or played: seconds, a MIDI pitch with cents, and how sure we are (0..1). */
-data class HeardNote(val start: Double, val end: Double, val pitch: Double, val sure: Double) {
+/** A note as it was sung or played: seconds, a MIDI pitch with cents, how sure we are and how loud it was (0..1). */
+data class HeardNote(val start: Double, val end: Double, val pitch: Double, val sure: Double, val loud: Double = 0.7) {
     val key: Int get() = pitch.roundToInt()
 }
 
@@ -42,7 +42,9 @@ class NoteFinder(private val p: NoteParams = NoteParams()) {
             phrase(c, f, last + 1, tuning, out)
             f = last + 1
         }
-        return out.filter { it.end - it.start >= p.minNote }
+        // loudness against the loudest note: 24 dB down is as soft as it gets
+        val top = out.maxOfOrNull { it.loud } ?: 0.0
+        return out.filter { it.end - it.start >= p.minNote }.map { it.copy(loud = (1 + (it.loud - top) / 24 * 0.65).coerceIn(0.35, 1.0)) }
     }
 
     /** How far the singer is from A440, in semitones: nobody hums to a tuning fork. */
@@ -118,6 +120,7 @@ class NoteFinder(private val p: NoteParams = NoteParams()) {
         val long = min(1.0, (b - a) * c.hop / 0.15)
         // Unsure: between two keys, wobbling, breathy or very short.
         val sure = (1 - offKey * 1.3) * exp(-spread * 0.9) * (0.35 + 0.65 * strength) * (0.5 + 0.5 * long)
-        return HeardNote(a * c.hop, b * c.hop, pitch, sure.coerceIn(0.0, 1.0))
+        val level = (a until b).map { c.level[it] }.sorted().let { it[it.size * 3 / 4] }
+        return HeardNote(a * c.hop, b * c.hop, pitch, sure.coerceIn(0.0, 1.0), level)
     }
 }

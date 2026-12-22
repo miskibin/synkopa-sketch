@@ -93,6 +93,37 @@ class CoreTest {
         assertFalse(Fix.accept(listOf(Note(0, 1, 60, true)), 0)[0].unsure)
     }
 
+    @Test fun outOfTuneIsPulledToItsKey() {
+        // a third of a semitone flat, each note off by up to 0.45 (the C by less: halfway to B it could be either)
+        val miss = listOf(.1, .4, -.3, .45, -.25, .2, -.1, 0.0)
+        val sung = tune.mapIndexed { i, k -> HeardNote(i * .6, i * .6 + .5, k - .33 + miss[i], .9) }
+        val (key, off) = Key.ofSung(sung)!!
+        assertEquals(tune, sung.map { key.nearest(it.pitch - off) })
+        assertTrue(key.name, key.scale == Key(0, false).scale)
+        assertNull(Key.ofSung(emptyList()))
+    }
+
+    @Test fun keyCanBeChangedSwitchedOffAndKeepsHandMoves() {
+        val t = take.copy(notes = listOf(Note(0, 4, 60, sung = 60.4), Note(4, 4, 61, sung = 61.4), Note(8, 4, 66)))
+        assertTrue(t.tunable); assertFalse(take.tunable)
+        assertEquals(listOf(60, 62, 66), t.tuned(true, "C major").notes.map { it.key })
+        assertEquals(listOf(61, 61, 66), t.tuned(true, "F# major").notes.map { it.key })
+        assertEquals(listOf(60, 61, 66), t.tuned(true, "C major").tuned(false).notes.map { it.key })
+        val moved = t.copy(notes = Fix.move(t.notes, 0, 5, null)); assertEquals(65, moved.tuned(true, "F# major").notes[0].key)
+    }
+
+    @Test fun slidesAndDropOutsAreNotNotes() {
+        val k = Key(0, false)
+        val out = Listener.tidy(listOf(HeardNote(0.0, .1, 58.0, .5), HeardNote(.1, .6, 60.1, .9), HeardNote(.62, 1.0, 59.7, .8), HeardNote(1.5, 2.0, 64.0, .9)), k)
+        assertEquals(listOf(60, 64), out.map { it.key }); assertEquals(1.0, out[0].end, 1e-9); assertTrue(out[0].start < .1)
+    }
+
+    @Test fun octaveMovesWhatIsPlayedNotWhatWasSung() {
+        val up = take.copy(octave = 1)
+        assertEquals(tune.map { it + 12 }, Renderer.voices(up, Sound.PIANO).map { it.key })
+        assertEquals(Renderer.voices(take, Sound.BASS), Renderer.voices(up, Sound.BASS))
+    }
+
     @Test fun keysAndChords() {
         assertEquals("G major", Key.of(DoubleArray(12).also { w -> listOf(7, 9, 11, 0, 2, 4, 6, 7, 2, 11).forEach { w[it] += 1.0 } })?.name)
         assertNull(Key.of(DoubleArray(12)))
@@ -126,7 +157,7 @@ class CoreTest {
         val hex = b.joinToString("") { "%02x".format(it) }
         assertTrue(hex.contains("ff51030927c0")) // 600000 µs = 100 BPM
         assertTrue(hex.contains("ff59020001")) // A minor: no sharps, minor
-        assertEquals(8, Regex("90[0-9a-f]{2}64").findAll(hex).count())
+        assertEquals(8, Regex("90[0-9a-f]{2}66").findAll(hex).count())
         assertTrue(hex.endsWith("ff2f00"))
         assertEquals(b.size - 22, java.nio.ByteBuffer.wrap(b, 18, 4).int)
     }

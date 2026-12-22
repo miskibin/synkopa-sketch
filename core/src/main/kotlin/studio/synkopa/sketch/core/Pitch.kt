@@ -24,7 +24,9 @@ class PitchTracker(
     val lo: Double = 65.0,
     val hi: Double = 1000.0,
     private val jumpCost: Double = 0.035,
-    private val voicing: Double = 0.42,
+    val voicing: Double = 0.5,
+    private val top: Double = 1200.0,
+    private val bottom: Double = 60.0,
 ) {
     private val rate = 16000
     private val hop = 160
@@ -34,7 +36,7 @@ class PitchTracker(
     private val fft = Fft(4096)
 
     fun track(audio: Audio): PitchCurve {
-        val x = audio.resampled(rate).samples
+        val x = band(audio.resampled(rate).samples)
         val frames = max(0, x.size / hop)
         val maxCand = 6
         val candMidi = Array(frames) { DoubleArray(maxCand) }
@@ -89,6 +91,25 @@ class PitchTracker(
             }
         }
         return PitchCurve(hop.toDouble() / rate, midi, strength, level)
+    }
+
+    /** Keeps the range where a voice's pitch shows: breath and hiss are above it, rumble below. */
+    private fun band(x: FloatArray): FloatArray {
+        var y = x
+        if (top > 0) y = biquad(y, top, false)
+        if (bottom > 0) y = biquad(y, bottom, true)
+        return y
+    }
+
+    private fun biquad(x: FloatArray, hz: Double, high: Boolean): FloatArray {
+        val w = 2 * Math.PI * hz / rate; val c = kotlin.math.cos(w); val alpha = kotlin.math.sin(w) / (2 * 0.7071)
+        val a0 = 1 + alpha; val a1 = -2 * c / a0; val a2 = (1 - alpha) / a0
+        val b0 = (if (high) 1 + c else 1 - c) / 2 / a0; val b1 = (if (high) -2 else 2) * b0
+        var x1 = 0.0; var x2 = 0.0; var y1 = 0.0; var y2 = 0.0
+        return FloatArray(x.size) { i ->
+            val v = x[i].toDouble(); val y = b0 * v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2
+            x2 = x1; x1 = v; y2 = y1; y1 = y; y.toFloat()
+        }
     }
 
     /** Cumulative-mean-normalized difference (YIN steps 1–3), through an FFT cross-correlation. */

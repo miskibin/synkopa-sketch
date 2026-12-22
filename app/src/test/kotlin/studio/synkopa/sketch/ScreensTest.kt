@@ -25,7 +25,7 @@ import kotlin.math.sin
 class ScreensTest {
     @get:Rule val rule = createComposeRule()
     private val tune = listOf(57, 60, 64, 62, 60, 57, 55, 57, 60, 62, 64, 67, 64, 62, 60, 57)
-    private val take = Take("take-1.wav", 9.8, Source.LOW, .93, 98.0, .3, 4, "A minor", tune.mapIndexed { i, k -> Note(i * 4, 3, k, i == 5 || i == 11) })
+    private val take = Take("take-1.wav", 9.8, Source.LOW, .93, 98.0, .3, 4, "A minor", tune.mapIndexed { i, k -> Note(i * 4, 3, k, i == 5 || i == 11, k + .3) }, inKey = true, octave = 1)
     private val riff = take.copy(source = Source.GUITAR, sure = .5, notes = emptyList(), chords = listOf(9 to true, 5 to false, 0 to false, 7 to false).mapIndexed { i, (r, m) -> ChordBlock(i * 16, 16, r, m, i == 2) })
     private val hum = Idea("a", "Voice 3", 0, listOf(take, take), 1)
     private val guitar = Idea("b", "Guitar 1", 0, listOf(riff), sound = Sound.PIANO)
@@ -63,6 +63,15 @@ class ScreensTest {
         rule.onNodeWithText("Piano").performScrollTo().performClick(); assertEquals(Sound.PIANO, last.sound)
         rule.onNodeWithContentDescription("Faster").performScrollTo().performClick(); assertEquals(99.0, last.take.bpm, 0.0)
         rule.onNodeWithContentDescription("Take 1").performScrollTo().performClick(); assertEquals(0, last.current)
+    }
+
+    @Test fun keyPullsTheNotes() {
+        var last = hum; show { Open(hum) { last = it } }
+        rule.onNodeWithContentDescription("Key: A minor. Change").performScrollTo().performClick(); shot("key")
+        rule.onNodeWithContentDescription("F# major").performClick()
+        assertEquals("F# major", last.take.key); assertTrue(last.take.notes.all { Math.floorMod(it.key, 12) in Key(6, false).scale })
+        rule.onNodeWithText("As sung").performScrollTo().performClick(); assertEquals(tune, last.take.notes.map { it.key })
+        rule.onNodeWithContentDescription("Octave down").performScrollTo().performClick(); assertEquals(0, last.take.octave)
     }
 
     @Test fun chordsCanBeChanged() {

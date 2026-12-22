@@ -30,7 +30,7 @@ class Listener : AutoCloseable {
         if (guess.source.voice) {
             val heard = NoteFinder().find(curve)
             if (heard.isEmpty()) throw Silence()
-            return melody(audio, file, guess, heard)
+            return sung(audio, file, guess, heard)
         }
         val keys = basic.listen(audio)
         if (polyphony(keys) < CHORDS_FROM) {
@@ -46,6 +46,15 @@ class Listener : AutoCloseable {
         return take(audio, file, guess, grid, Key.ofChords(chords)).copy(chords = blocks)
     }
 
+    /** A voice: tidied, pulled to its key and, when it is low, played an octave up, where a piano sings. */
+    private fun sung(audio: Audio, file: String, guess: SourceGuess, raw: List<HeardNote>): Take {
+        val (key, off) = Key.ofSung(raw)!!
+        val heard = tidy(raw.map { it.copy(pitch = it.pitch - off) }, key)
+        val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end)
+        val middle = median(heard.map { it.pitch }.toDoubleArray())
+        return take(audio, file, guess, grid, key).copy(notes = grid.sung(heard), octave = if (middle < 55) 1 else 0).tuned(true)
+    }
+
     private fun melody(audio: Audio, file: String, guess: SourceGuess, heard: List<HeardNote>): Take {
         val grid = Grid.fit(heard.map { it.start to (it.end - it.start).coerceAtMost(1.0) }, heard.last().end)
         return take(audio, file, guess, grid, Key.ofNotes(heard)).copy(notes = grid.notes(heard))
@@ -59,6 +68,29 @@ class Listener : AutoCloseable {
     override fun close() { yamnet.close(); basic.close() }
 
     companion object {
+        /** From what the voice did to what it meant: slides into a note, wobbles off it and drop-outs are not notes. */
+        fun tidy(heard: List<HeardNote>, key: Key): List<HeardNote> {
+            val out = ArrayList<HeardNote>()
+            for ((i, n) in heard.withIndex()) {
+                val last = out.lastOrNull(); val next = heard.getOrNull(i + 1)
+                val touches = last != null && n.start - last.end < 0.05
+                val leads = next != null && next.start - n.end < 0.05
+                val brief = n.end - n.start < 0.14
+                if (last != null && (n.start - last.end < 0.09 && key.nearest(last.pitch) == key.nearest(n.pitch) && (last.key != n.key || n.start - last.end > 0.015))) {
+                    val a = last.end - last.start; val b = n.end - n.start
+                    out[out.size - 1] = HeardNote(last.start, n.end, (last.pitch * a + n.pitch * b) / (a + b), max(last.sure, n.sure), max(last.loud, n.loud))
+                } else if (brief && leads && abs(next!!.pitch - n.pitch) < 4) {
+                    // a scoop into the next note belongs to it; it is counted from where the scoop is halfway
+                    out += n.copy(sure = -1.0)
+                } else if (brief && touches) out[out.size - 1] = last!!.copy(end = n.end)
+                else {
+                    val scoop = last?.takeIf { it.sure < 0 }
+                    if (scoop != null) { out.removeAt(out.size - 1); out += n.copy(start = (scoop.start + scoop.end) / 2) } else out += n
+                }
+            }
+            return out.map { if (it.sure < 0) it.copy(sure = 0.2) else it }
+        }
+
         /** Share of time with several keys down from which it is chords (bench guitar: strumming 0.6+, solos mostly below 0.3). */
         const val CHORDS_FROM = 0.4
         /** Below this a heard note or chord is offered for checking. */
@@ -82,6 +114,26 @@ class Grid(val bpm: Double, val start: Double, val bars: Int) {
             if (old == null || h.end - h.start > old.first.end - old.first.start) byStep[s] = h to n
         }
         return byStep.values.map { it.second }.single()
+    }
+
+    /**
+     * Sung notes start on eighths, or on a sixteenth when the eighth is taken: finer steps would
+     * write down the hesitation, not the tune. A short breath between notes is closed.
+     */
+    fun sung(heard: List<HeardNote>): List<Note> {
+        val at = java.util.TreeMap<Int, HeardNote>()
+        for (h in heard.sortedByDescending { it.end - it.start }) {
+            val exact = (h.start - start) / step
+            val eighth = (exact / 2).roundToInt() * 2
+            val s = listOf(eighth, exact.roundToInt(), eighth + if (exact > eighth) 1 else -1).firstOrNull { it in 0 until steps && it !in at } ?: continue
+            at[s] = h
+        }
+        val starts = at.keys.toList()
+        return at.entries.mapIndexed { i, (s, h) ->
+            val next = starts.getOrNull(i + 1) ?: steps
+            val end = max(s + 1, at(h.end))
+            Note(s, (if (next - end <= 2) next else min(end, next)) - s, h.key, h.sure < Listener.UNSURE, h.pitch, h.loud)
+        }
     }
 
     /** Chords change on beats; the first one begins the loop and the last one fills it. */
@@ -115,7 +167,9 @@ class Grid(val bpm: Double, val start: Double, val bars: Int) {
             var start = phase + ((first - phase) / step).roundToInt() * step
             if (start < 0) start = if (abs(start) < step / 2) 0.0 else start + step
             val bar = step * STEPS_PER_BAR
-            return Grid(bpm, start, max(1, ceil((end - start) / bar - 0.2).toInt()))
+            val bars = max(1, ceil((end - start) / bar - 0.2).toInt())
+            // 3 and 7 bars trip when they come round; 4 and 8 do not
+            return Grid(bpm, start, if (bars == 3 || bars == 7) bars + 1 else bars)
         }
     }
 }

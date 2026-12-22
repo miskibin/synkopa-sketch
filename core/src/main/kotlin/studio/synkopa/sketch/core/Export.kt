@@ -33,12 +33,12 @@ object Midi {
         take.key?.let(Key::parse)?.let { meta(0x59, sharps(it) and 0xFF, if (it.minor) 1 else 0) }
         val tick = PPQ / 4
         // at the same tick a note ends before the next one starts
-        val events = Renderer.voices(take, sound).flatMap { (k, s, l) -> listOf(Triple(s * tick, 1, k), Triple((s + l) * tick, 0, k)) }
+        val events = Renderer.voices(take, sound).flatMap { (k, s, l, loud) -> listOf(Triple(s * tick, (loud * 127).roundToInt().coerceIn(1, 127), k), Triple((s + l) * tick, 0, k)) }
             .sortedWith(compareBy({ it.first }, { it.second }))
         var now = 0
-        for ((t, on, key) in events) {
+        for ((t, hit, key) in events) {
             varLen(track, t - now); now = t
-            track.write(if (on == 1) 0x90 else 0x80); track.write(key); track.write(if (on == 1) 100 else 0)
+            track.write(if (hit > 0) 0x90 else 0x80); track.write(key); track.write(hit)
         }
         varLen(track, take.steps * tick - now); track.write(0xFF); track.write(0x2F); track.write(0)
         val out = ByteArrayOutputStream()
@@ -85,7 +85,7 @@ object SynkopaProject {
             putJsonArray("patterns") {
                 addJsonObject {
                     put("id", 10); put("name", name); put("color", "#e0a44a"); put("len", beats); put("minLen", beats)
-                    putJsonArray("notes") { voices.forEach { (k, s, l) -> addJsonObject { put("ch", 12); put("step", s); put("len", l); put("p", k); put("v", 0.79) } } }
+                    putJsonArray("notes") { voices.forEach { (k, s, l, loud) -> addJsonObject { put("ch", 12); put("step", s); put("len", l); put("p", k); put("v", loud) } } }
                 }
             }
             putJsonArray("sources") {
